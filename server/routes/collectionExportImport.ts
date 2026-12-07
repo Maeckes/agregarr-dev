@@ -189,6 +189,7 @@ const strippedFields = [
   'groupSortTitleOptIn',
   'sortTitleArticleNormalized',
   'isPromotedToHub',
+  'randomListHistory',
 ] as const satisfies readonly (keyof CollectionConfig)[];
 
 type PortableField = (typeof portableFields)[number];
