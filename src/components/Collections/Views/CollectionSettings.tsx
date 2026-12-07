@@ -588,6 +588,7 @@ const CollectionSettings = ({
           customMovieTemplate: config.customMovieTemplate,
           customTVTemplate: config.customTVTemplate,
           dynamicTitlePrefix: config.dynamicTitlePrefix,
+          randomListCooldownDays: config.randomListCooldownDays,
           visibilityConfig: config.visibilityConfig,
           maxItems: config.maxItems,
           // Separator settings travel with every save. Left out of this

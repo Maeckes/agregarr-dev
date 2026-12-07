@@ -26,6 +26,17 @@ export function normalizeListUrl(url: string): string {
   return canonical ? canonical[0] : bare;
 }
 
+interface RandomListHistoryEntry {
+  url: string;
+  usedAt: string; // ISO timestamp
+}
+
+interface LetterboxdPool {
+  urls: string[];
+  pages: Record<string, number>; // page number -> last scraped (ms)
+  lastGrownAt: number;
+}
+
 /**
  * RandomListManager - Manages random list configuration files with built-in defaults
  *
@@ -562,28 +573,6 @@ https://letterboxd.com/dave/list/imdb-top-250/
   }
 
   /**
-   * Read the last-used random URL for a config from settings
-   */
-  private static async getLastRandomUrl(
-    configId: string
-  ): Promise<string | undefined> {
-    try {
-      const { getSettings } = await import('@server/lib/settings');
-      const settings = getSettings();
-      const configs = settings.plex.collectionConfigs || [];
-      const entry = this.resolveConfigEntry(configs, configId);
-      return (entry?.config?.lastRandomUrl as string) || undefined;
-    } catch (error) {
-      logger.debug('Failed to read lastRandomUrl', {
-        label: 'RandomListManager',
-        configId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return undefined;
-    }
-  }
-
-  /**
    * Persist the selected random URL on the config so the next sync can avoid it
    */
   private static async persistLastRandomUrl(
@@ -602,6 +591,14 @@ https://letterboxd.com/dave/list/imdb-top-250/
           lastRandomUrl?: string;
         };
         updated.lastRandomUrl = url;
+        const history = [
+          ...((updated as { randomListHistory?: RandomListHistoryEntry[] })
+            .randomListHistory ?? []),
+          { url, usedAt: new Date().toISOString() },
+        ].slice(-this.RANDOM_LIST_HISTORY_MAX);
+        (
+          updated as { randomListHistory?: RandomListHistoryEntry[] }
+        ).randomListHistory = history;
         configs[entry.index] = updated;
         settings.plex.collectionConfigs = configs;
         settings.save();
@@ -613,6 +610,136 @@ https://letterboxd.com/dave/list/imdb-top-250/
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  /** Default days before a random list may be picked again by the same collection */
+  public static readonly DEFAULT_RANDOM_LIST_COOLDOWN_DAYS = 90;
+  private static readonly RANDOM_LIST_HISTORY_MAX = 1000;
+
+  /**
+   * Work out which URLs a random pick for this config should avoid:
+   * - `inUse`: lists any *other* collection currently shows (custom list
+   *   URLs anywhere in their config, plus their current random pick)
+   * - `coolingDown`: lists this collection used within its cooldown window
+   * - `lastUsed`: when this collection last used each list (for LRU fallback)
+   * All sets hold normalized URLs (see normalizeListUrl).
+   */
+  private static async getRandomListUsage(configId?: string): Promise<{
+    inUse: Set<string>;
+    coolingDown: Set<string>;
+    lastUsed: Map<string, number>;
+  }> {
+    const inUse = new Set<string>();
+    const coolingDown = new Set<string>();
+    const lastUsed = new Map<string, number>();
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const configs = (getSettings().plex.collectionConfigs || []) as {
+        id: string;
+      }[];
+      const own = configId
+        ? this.resolveConfigEntry(configs, configId)
+        : undefined;
+
+      const listPattern =
+        /^(https?:\/\/)?(www\.)?(letterboxd\.com\/[^/]+\/list\/|trakt\.tv\/users\/[^/]+\/lists\/|imdb\.com\/(.*\/)?list\/ls|themoviedb\.org\/collection\/)/i;
+      const scan = (value: unknown, key?: string): void => {
+        if (key === 'randomListHistory') return;
+        if (typeof value === 'string') {
+          if (listPattern.test(value.trim())) {
+            inUse.add(normalizeListUrl(value));
+          }
+        } else if (Array.isArray(value)) {
+          value.forEach((v) => scan(v));
+        } else if (value && typeof value === 'object') {
+          for (const [k, v] of Object.entries(value)) scan(v, k);
+        }
+      };
+      configs.forEach((c, i) => {
+        if (own && i === own.index) return;
+        scan(c);
+      });
+
+      if (own) {
+        const cfg = own.config as {
+          lastRandomUrl?: string;
+          randomListCooldownDays?: number;
+          randomListHistory?: { url: string; usedAt: string }[];
+        };
+        const cooldownDays =
+          typeof cfg.randomListCooldownDays === 'number' &&
+          cfg.randomListCooldownDays >= 0
+            ? cfg.randomListCooldownDays
+            : this.DEFAULT_RANDOM_LIST_COOLDOWN_DAYS;
+        const cutoff = Date.now() - cooldownDays * 24 * 60 * 60 * 1000;
+        for (const entry of cfg.randomListHistory ?? []) {
+          const t = Date.parse(entry.usedAt);
+          if (!entry.url || isNaN(t)) continue;
+          const key = normalizeListUrl(entry.url);
+          lastUsed.set(key, Math.max(lastUsed.get(key) ?? 0, t));
+          if (t >= cutoff) coolingDown.add(key);
+        }
+        // Configs from before the history existed only know their last pick
+        if (cfg.lastRandomUrl) {
+          const key = normalizeListUrl(cfg.lastRandomUrl);
+          coolingDown.add(key);
+          if (!lastUsed.has(key)) lastUsed.set(key, Date.now());
+        }
+      }
+    } catch (error) {
+      logger.debug('Failed to read random list usage', {
+        label: 'RandomListManager',
+        configId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return { inUse, coolingDown, lastUsed };
+  }
+
+  /**
+   * Order candidates by preference: fresh lists (random order) first, then
+   * lists only blocked by this collection's cooldown (least recently used
+   * first), then lists other collections show. Lists already claimed in this
+   * sync run go last.
+   */
+  private static rankRandomCandidates(
+    urls: string[],
+    usage: {
+      inUse: Set<string>;
+      coolingDown: Set<string>;
+      lastUsed: Map<string, number>;
+    }
+  ): { ranked: string[]; freshCount: number } {
+    const shuffle = <T>(arr: T[]): T[] => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    };
+    const fresh: string[] = [];
+    const cooling: string[] = [];
+    const inUse: string[] = [];
+    const claimed: string[] = [];
+    for (const url of urls) {
+      const key = normalizeListUrl(url);
+      if (this.syncRunSelectedUrls.has(url)) claimed.push(url);
+      else if (usage.inUse.has(key)) inUse.push(url);
+      else if (usage.coolingDown.has(key)) cooling.push(url);
+      else fresh.push(url);
+    }
+    const lru = (a: string, b: string) =>
+      (usage.lastUsed.get(normalizeListUrl(a)) ?? 0) -
+      (usage.lastUsed.get(normalizeListUrl(b)) ?? 0);
+    return {
+      ranked: [
+        ...shuffle(fresh),
+        ...shuffle(cooling).sort(lru),
+        ...shuffle(inUse),
+        ...shuffle(claimed),
+      ],
+      freshCount: fresh.length,
+    };
   }
 
   /**
@@ -647,21 +774,14 @@ https://letterboxd.com/dave/list/imdb-top-250/
       return null;
     }
 
-    // Read last-used URL to guarantee rotation across syncs
-    const lastUsedUrl = configId
-      ? await this.getLastRandomUrl(configId)
-      : undefined;
+    // Lists other collections show, and lists this one used within its
+    // cooldown, are avoided whenever a fresh list is available
+    const usage = await this.getRandomListUsage(configId);
 
     // If no media type validation needed, pick from unclaimed URLs
     if (!targetMediaType) {
-      let available = urls.filter((u) => !this.syncRunSelectedUrls.has(u));
-      // Exclude last-used URL to guarantee rotation (unless it's the only option)
-      if (lastUsedUrl && available.length > 1) {
-        available = available.filter((u) => u !== lastUsedUrl);
-      }
-      const pool = available.length > 0 ? available : urls;
-      const randomIndex = Math.floor(Math.random() * pool.length);
-      const selectedUrl = pool[randomIndex];
+      const { ranked, freshCount } = this.rankRandomCandidates(urls, usage);
+      const selectedUrl = ranked[0];
       this.syncRunSelectedUrls.add(selectedUrl);
       if (configId) {
         await this.persistLastRandomUrl(configId, selectedUrl);
@@ -672,7 +792,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
         sourceType,
         selectedUrl,
         totalUrls: urls.length,
-        availableAfterExclusion: available.length,
+        freshCandidates: freshCount,
       });
 
       return selectedUrl;
@@ -701,15 +821,11 @@ https://letterboxd.com/dave/list/imdb-top-250/
         await this.getTmdbCollectionsFromLibrary(libraryCache)
       );
       if (libraryUrls.length > 0) {
-        let available = libraryUrls.filter(
-          (u) => !this.syncRunSelectedUrls.has(u)
+        const { ranked, freshCount } = this.rankRandomCandidates(
+          libraryUrls,
+          usage
         );
-        if (lastUsedUrl && available.length > 1) {
-          available = available.filter((u) => u !== lastUsedUrl);
-        }
-        const pool = available.length > 0 ? available : libraryUrls;
-        const randomIndex = Math.floor(Math.random() * pool.length);
-        const selectedUrl = pool[randomIndex];
+        const selectedUrl = ranked[0];
         this.syncRunSelectedUrls.add(selectedUrl);
         if (configId) {
           await this.persistLastRandomUrl(configId, selectedUrl);
@@ -720,7 +836,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
             label: 'RandomListManager',
             selectedUrl,
             candidateCount: libraryUrls.length,
-            availableAfterExclusion: available.length,
+            freshCandidates: freshCount,
           }
         );
         return selectedUrl;
@@ -732,40 +848,24 @@ https://letterboxd.com/dave/list/imdb-top-250/
       return null;
     }
 
-    // Try up to 500 random URLs to find one suitable for target media type
-    // Prioritise URLs that aren't the last-used one to guarantee rotation
-    const maxAttempts = Math.min(500, urls.length);
+    // Validate candidates in preference order (fresh lists first, then lists
+    // past their best — see rankRandomCandidates) and take the first one with
+    // enough items of the target media type. Capped at 500 validations.
+    const { ranked, freshCount } = this.rankRandomCandidates(urls, usage);
+    const maxAttempts = Math.min(500, ranked.length);
     const triedUrls = new Set<string>();
-    let lastUsedFallback: string | null = null;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      let randomIndex: number;
-      let selectedUrl: string;
-
-      // Find an untried URL
-      do {
-        randomIndex = Math.floor(Math.random() * urls.length);
-        selectedUrl = urls[randomIndex];
-      } while (triedUrls.has(selectedUrl) && triedUrls.size < urls.length);
-
-      if (triedUrls.has(selectedUrl)) break;
+    for (let i = 0; i < maxAttempts; i++) {
+      const selectedUrl = ranked[i];
       triedUrls.add(selectedUrl);
 
-      if (this.syncRunSelectedUrls.has(selectedUrl)) {
-        continue;
-      }
+      logger.debug(`Validating random URL (attempt ${i + 1}): ${selectedUrl}`, {
+        label: 'RandomListManager',
+        sourceType,
+        targetMediaType,
+        maxItems,
+      });
 
-      logger.debug(
-        `Validating random URL (attempt ${attempt + 1}): ${selectedUrl}`,
-        {
-          label: 'RandomListManager',
-          sourceType,
-          targetMediaType,
-          maxItems,
-        }
-      );
-
-      // Validate this URL has enough items of target type
       try {
         const isValid = await this.validateUrlForMediaType(
           selectedUrl,
@@ -774,73 +874,33 @@ https://letterboxd.com/dave/list/imdb-top-250/
           maxItems,
           libraryCache
         );
+        if (!isValid) continue;
 
-        if (isValid) {
-          // Skip last-used URL on first pass — remember it as fallback
-          if (lastUsedUrl && selectedUrl === lastUsedUrl && !lastUsedFallback) {
-            lastUsedFallback = selectedUrl;
-            continue;
-          }
-
-          this.syncRunSelectedUrls.add(selectedUrl);
-          if (configId) {
-            await this.persistLastRandomUrl(configId, selectedUrl);
-          }
-          logger.info(
-            `Selected validated random URL for ${sourceType}: ${selectedUrl}`,
-            {
-              label: 'RandomListManager',
-              sourceType,
-              targetMediaType,
-              selectedUrl,
-              attempt: attempt + 1,
-            }
-          );
-
-          return selectedUrl;
+        this.syncRunSelectedUrls.add(selectedUrl);
+        if (configId) {
+          await this.persistLastRandomUrl(configId, selectedUrl);
         }
+        const isFresh = i < freshCount;
+        logger.info(
+          isFresh
+            ? `Selected validated random URL for ${sourceType}: ${selectedUrl}`
+            : `No fresh ${sourceType} list available, reusing least recently used: ${selectedUrl}`,
+          {
+            label: 'RandomListManager',
+            sourceType,
+            targetMediaType,
+            selectedUrl,
+            attempt: i + 1,
+            freshCandidates: freshCount,
+          }
+        );
+        return selectedUrl;
       } catch (error) {
         logger.debug(`Failed to validate URL ${selectedUrl}:`, {
           label: 'RandomListManager',
           error: error instanceof Error ? error.message : String(error),
         });
-        // Continue to next URL
       }
-    }
-
-    // If the only valid URL was the last-used one, use it rather than returning null
-    if (lastUsedFallback) {
-      this.syncRunSelectedUrls.add(lastUsedFallback);
-      logger.info(
-        `Only valid URL for ${sourceType} is the same as last sync, reusing: ${lastUsedFallback}`,
-        {
-          label: 'RandomListManager',
-          sourceType,
-          targetMediaType,
-          lastUsedFallback,
-        }
-      );
-      return lastUsedFallback;
-    }
-
-    // All unclaimed URLs exhausted — reuse one already claimed by this run
-    const reusable = urls.filter((u) => this.syncRunSelectedUrls.has(u));
-    if (reusable.length > 0) {
-      const fallback = reusable[Math.floor(Math.random() * reusable.length)];
-      if (configId) {
-        await this.persistLastRandomUrl(configId, fallback);
-      }
-      logger.info(
-        `All unique URLs exhausted for ${sourceType}, reusing: ${fallback}`,
-        {
-          label: 'RandomListManager',
-          sourceType,
-          targetMediaType,
-          fallback,
-          triedUrls: triedUrls.size,
-        }
-      );
-      return fallback;
     }
 
     logger.warn(
@@ -864,6 +924,11 @@ https://letterboxd.com/dave/list/imdb-top-250/
     sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
     targetMediaType?: 'movie' | 'tv'
   ): Promise<string[]> {
+    if (sourceType === 'letterboxd') {
+      // Letterboxd is movie-only; its pool persists and grows across syncs
+      return targetMediaType === 'tv' ? [] : this.getLetterboxdPool();
+    }
+
     const now = Date.now();
     const cacheKey = targetMediaType
       ? `${sourceType}-${targetMediaType}`
@@ -1563,97 +1628,102 @@ https://letterboxd.com/dave/list/imdb-top-250/
   }
 
   /**
-   * Discover Letterboxd lists to draw from.
-   * Plain HTTP: only the popular root returns 200 (paginated /page/N/ URLs
-   * are Cloudflare-challenged without a solver), so we fetch just that page.
-   * Solver: random page (1-250) from https://letterboxd.com/lists/popular/page/{N}/
+   * Discover Letterboxd lists from the "popular lists" pages.
+   *
+   * Paginated /page/N/ URLs are Cloudflare-challenged without a solver, so
+   * they are only requested when a solver can fetch them: either the
+   * "Use Cloudflare Solver for Letterboxd" toggle is on, or a FlareSolverr-
+   * protocol solver is configured (discovery is a handful of requests, so
+   * routing it through the solver is cheap even when list fetches stay on
+   * plain HTTP). Otherwise only the popular root is fetched via plain HTTP.
+   *
+   * @param pages Pages to scrape (1 = root). Defaults to 3 random pages.
    */
-  private static async discoverLetterboxdLists(): Promise<string[]> {
+  private static async discoverLetterboxdLists(
+    pages?: number[]
+  ): Promise<string[]> {
     try {
       const { getSettings } = await import('@server/lib/settings');
       const usePlainHttp = getSettings().main.letterboxdUsePlainHttp ?? true;
+      const { CloudflareSolver } = await import(
+        '@server/lib/collections/utils/CloudflareSolver'
+      );
+      const solverAvailable =
+        !usePlainHttp ||
+        (typeof CloudflareSolver.hasSolvers === 'function' &&
+          CloudflareSolver.hasSolvers());
 
       const discoveredUrls = new Set<string>();
       const listUrlRegex = /href="(\/[^/]+\/list\/[^/]+\/)"[^>]*>/g;
-      let scrapedPages: Set<number> | undefined;
+      const collect = (html: string) => {
+        const regex = new RegExp(listUrlRegex.source, 'g');
+        let match;
+        while ((match = regex.exec(html)) !== null) {
+          discoveredUrls.add(`https://letterboxd.com${match[1]}`);
+        }
+      };
+      const pageUrl = (p: number) =>
+        p === 1
+          ? 'https://letterboxd.com/lists/popular/'
+          : `https://letterboxd.com/lists/popular/page/${p}/`;
 
-      if (usePlainHttp) {
-        const pageUrls = ['https://letterboxd.com/lists/popular/'];
+      let scrapedPages: number[];
 
-        logger.debug(`Scraping ${pageUrls.length} Letterboxd discovery page`, {
-          label: 'RandomListManager',
-          pages: pageUrls,
-        });
-
+      if (!solverAvailable) {
+        scrapedPages = [1];
         const { LetterboxdHttpClient } = await import(
           '@server/lib/collections/utils/LetterboxdHttpClient'
         );
-        for (const pageUrl of pageUrls) {
-          try {
-            const html = await LetterboxdHttpClient.fetchPage(pageUrl);
-            let match;
-            const regex = new RegExp(listUrlRegex.source, 'g');
-            while ((match = regex.exec(html)) !== null) {
-              discoveredUrls.add(`https://letterboxd.com${match[1]}`);
-            }
-          } catch (error) {
-            logger.debug(`Failed to fetch Letterboxd page ${pageUrl}`, {
-              label: 'RandomListManager',
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
+        try {
+          collect(await LetterboxdHttpClient.fetchPage(pageUrl(1)));
+        } catch (error) {
+          logger.debug(`Failed to fetch Letterboxd page ${pageUrl(1)}`, {
+            label: 'RandomListManager',
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
       } else {
-        // Pick 3 random pages from the 250 available to get good variety
-        scrapedPages = new Set<number>();
-        while (scrapedPages.size < 3) {
-          scrapedPages.add(Math.floor(Math.random() * 250) + 1);
+        if (pages && pages.length > 0) {
+          scrapedPages = pages;
+        } else {
+          const randomPages = new Set<number>();
+          while (randomPages.size < 3) {
+            randomPages.add(
+              Math.floor(Math.random() * this.LETTERBOXD_POPULAR_PAGES) + 1
+            );
+          }
+          scrapedPages = Array.from(randomPages);
         }
 
-        const pageUrls = Array.from(scrapedPages).map((p) =>
-          p === 1
-            ? 'https://letterboxd.com/lists/popular/'
-            : `https://letterboxd.com/lists/popular/page/${p}/`
-        );
-
-        logger.debug(`Scraping ${pageUrls.length} Letterboxd discovery pages`, {
-          label: 'RandomListManager',
-          pages: Array.from(scrapedPages),
-        });
-
-        const { CloudflareSolver } = await import(
-          '@server/lib/collections/utils/CloudflareSolver'
-        );
-        const htmlMap = await CloudflareSolver.fetchPagesBatch(pageUrls, 3);
-        for (const [, html] of htmlMap) {
-          let match;
-          const regex = new RegExp(listUrlRegex.source, 'g');
-          while ((match = regex.exec(html)) !== null) {
-            discoveredUrls.add(`https://letterboxd.com${match[1]}`);
+        logger.debug(
+          `Scraping ${scrapedPages.length} Letterboxd discovery pages`,
+          {
+            label: 'RandomListManager',
+            pages: scrapedPages,
           }
+        );
+
+        const htmlMap = await CloudflareSolver.fetchPagesBatch(
+          scrapedPages.map(pageUrl),
+          3
+        );
+        for (const [, html] of htmlMap) {
+          collect(html);
         }
       }
 
       const result = Array.from(discoveredUrls);
-
-      if (scrapedPages) {
-        logger.info(
-          `Discovered ${result.length} Letterboxd lists from ${scrapedPages.size} pages`,
-          {
-            label: 'RandomListManager',
-            count: result.length,
-            pagesScraped: Array.from(scrapedPages),
-          }
-        );
-      } else {
-        logger.info(
-          `Discovered ${result.length} Letterboxd lists from 1 page`,
-          {
-            label: 'RandomListManager',
-            count: result.length,
-          }
-        );
-      }
+      logger.info(
+        `Discovered ${result.length} Letterboxd lists from ${
+          scrapedPages.length
+        } page${scrapedPages.length === 1 ? '' : 's'}`,
+        {
+          label: 'RandomListManager',
+          count: result.length,
+          pagesScraped: scrapedPages,
+          viaSolver: solverAvailable,
+        }
+      );
 
       return result;
     } catch (error) {
@@ -1663,6 +1733,148 @@ https://letterboxd.com/dave/list/imdb-top-250/
       });
       return [];
     }
+  }
+
+  /**
+   * Letterboxd random lists come from a persistent pool that grows over time
+   * (`random-lists/letterboxd-pool.json`). Each growth step scrapes a few
+   * popular-list pages that have not been scraped recently, so the pool
+   * reaches thousands of lists without ever hammering Letterboxd in one go.
+   */
+  private static readonly LETTERBOXD_POPULAR_PAGES = 250;
+  private static readonly LETTERBOXD_POOL_GROW_INTERVAL = 6 * 60 * 60 * 1000; // 6 hours
+  private static readonly LETTERBOXD_POOL_PAGES_PER_GROW = 5;
+  private static readonly LETTERBOXD_PAGE_RESCRAPE_AFTER =
+    30 * 24 * 60 * 60 * 1000; // 30 days
+  private static readonly LETTERBOXD_POOL_MAX = 10000;
+  private static letterboxdPoolGrowth: Promise<string[]> | null = null;
+
+  private static letterboxdPoolPath(): string | null {
+    return this.configDir
+      ? path.join(this.configDir, 'letterboxd-pool.json')
+      : null;
+  }
+
+  private static readLetterboxdPool(): LetterboxdPool {
+    const empty: LetterboxdPool = { urls: [], pages: {}, lastGrownAt: 0 };
+    const file = this.letterboxdPoolPath();
+    if (!file || !fs.existsSync(file)) return empty;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      return {
+        urls: Array.isArray(parsed.urls)
+          ? parsed.urls.filter((u: unknown) => typeof u === 'string')
+          : [],
+        pages:
+          parsed.pages && typeof parsed.pages === 'object' ? parsed.pages : {},
+        lastGrownAt:
+          typeof parsed.lastGrownAt === 'number' ? parsed.lastGrownAt : 0,
+      };
+    } catch (error) {
+      logger.warn('Failed to read Letterboxd pool, starting fresh', {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return empty;
+    }
+  }
+
+  private static writeLetterboxdPool(pool: LetterboxdPool): void {
+    const file = this.letterboxdPoolPath();
+    if (!file) return;
+    try {
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(pool));
+      fs.renameSync(tmp, file);
+    } catch (error) {
+      logger.warn('Failed to persist Letterboxd pool', {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Pick the next pages to scrape: the root if it is stale (it changes most
+   * often), then random pages not scraped within the rescrape window.
+   */
+  private static pickLetterboxdPages(
+    pool: LetterboxdPool,
+    now: number
+  ): number[] {
+    const isStale = (p: number) =>
+      now - (pool.pages[String(p)] ?? 0) > this.LETTERBOXD_PAGE_RESCRAPE_AFTER;
+    const picked: number[] = [];
+    if (now - (pool.pages['1'] ?? 0) > this.LETTERBOXD_POOL_GROW_INTERVAL) {
+      picked.push(1);
+    }
+    const candidates: number[] = [];
+    for (let p = 2; p <= this.LETTERBOXD_POPULAR_PAGES; p++) {
+      if (isStale(p)) candidates.push(p);
+    }
+    while (
+      picked.length < this.LETTERBOXD_POOL_PAGES_PER_GROW &&
+      candidates.length > 0
+    ) {
+      const i = Math.floor(Math.random() * candidates.length);
+      picked.push(candidates.splice(i, 1)[0]);
+    }
+    return picked;
+  }
+
+  private static async getLetterboxdPool(): Promise<string[]> {
+    const pool = this.readLetterboxdPool();
+    const now = Date.now();
+    if (
+      pool.urls.length > 0 &&
+      now - pool.lastGrownAt < this.LETTERBOXD_POOL_GROW_INTERVAL
+    ) {
+      return pool.urls;
+    }
+
+    if (!this.letterboxdPoolGrowth) {
+      this.letterboxdPoolGrowth = (async () => {
+        const pages = this.pickLetterboxdPages(pool, now);
+        const discovered =
+          pages.length > 0 ? await this.discoverLetterboxdLists(pages) : [];
+
+        const merged = new Set(pool.urls);
+        for (const url of discovered) merged.add(url);
+        let urls = Array.from(merged);
+        if (urls.length > this.LETTERBOXD_POOL_MAX) {
+          urls = urls.slice(urls.length - this.LETTERBOXD_POOL_MAX);
+        }
+
+        const updated: LetterboxdPool = {
+          urls,
+          pages: { ...pool.pages },
+          lastGrownAt: now,
+        };
+        if (discovered.length > 0) {
+          for (const p of pages) updated.pages[String(p)] = now;
+        }
+        // On failure keep lastGrownAt unchanged unless we have a pool to
+        // serve, so an empty pool retries on the next sync
+        if (discovered.length > 0 || pool.urls.length > 0) {
+          this.writeLetterboxdPool(updated);
+        }
+
+        logger.info(
+          `Letterboxd random pool: ${urls.length} lists (+${
+            urls.length - pool.urls.length
+          } new)`,
+          {
+            label: 'RandomListManager',
+            pagesScraped: pages,
+            poolSize: urls.length,
+          }
+        );
+        return urls;
+      })().finally(() => {
+        this.letterboxdPoolGrowth = null;
+      });
+    }
+    return this.letterboxdPoolGrowth;
   }
 
   /**

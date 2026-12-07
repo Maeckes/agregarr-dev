@@ -38,6 +38,7 @@ const portableFields = [
   'customMovieTemplate',
   'customTVTemplate',
   'dynamicTitlePrefix',
+  'randomListCooldownDays',
   'visibilityConfig',
   'sortOrderHome',
   'sortOrderLibrary',

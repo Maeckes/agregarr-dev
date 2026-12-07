@@ -221,6 +221,32 @@ const TemplateSection = ({
         </div>
       )}
 
+      {/* Random list cooldown */}
+      {values.subtype === 'random' &&
+        ['letterboxd', 'trakt', 'imdb', 'tmdb'].includes(values.type ?? '') && (
+          <div className="mt-4">
+            <label htmlFor="randomListCooldownDays" className="text-label">
+              Random list cooldown (days)
+            </label>
+            <div className="form-input-field mt-1">
+              <Field
+                type="number"
+                min={0}
+                id="randomListCooldownDays"
+                name="randomListCooldownDays"
+                placeholder="90"
+                onChange={handleChange}
+              />
+            </div>
+            <div className="label-tip">
+              A list this collection already showed is only picked again after
+              this many days (default 90). Lists that another collection
+              currently shows are always skipped while fresh lists are
+              available.
+            </div>
+          </div>
+        )}
+
       {/* Custom template input */}
       {values.template === 'custom' && (
         <div className="mt-2 space-y-3">

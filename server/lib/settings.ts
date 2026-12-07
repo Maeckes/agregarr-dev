@@ -102,6 +102,8 @@ export interface CollectionConfig {
   readonly customMovieTemplate?: string; // Custom template for movie collections when mediaType is 'both'
   readonly customTVTemplate?: string; // Custom template for TV collections when mediaType is 'both'
   readonly dynamicTitlePrefix?: string; // Text to prepend to dynamic titles (DYNAMIC_RANDOM_TITLE / DYNAMIC_CYCLE_TITLE)
+  readonly randomListCooldownDays?: number; // Random lists: days before the same list may be picked again (default 90)
+  readonly randomListHistory?: readonly { url: string; usedAt: string }[]; // Random lists: picks with ISO timestamps (managed by server)
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;

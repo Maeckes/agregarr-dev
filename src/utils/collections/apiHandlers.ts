@@ -160,6 +160,9 @@ export const saveIndividualConfigs = async (
         ...(collectionConfig.dynamicTitlePrefix !== undefined && {
           dynamicTitlePrefix: collectionConfig.dynamicTitlePrefix,
         }),
+        ...(collectionConfig.randomListCooldownDays !== undefined && {
+          randomListCooldownDays: collectionConfig.randomListCooldownDays,
+        }),
         visibilityConfig: collectionConfig.visibilityConfig,
         ...(collectionConfig.maxItems !== undefined && {
           maxItems: collectionConfig.maxItems,

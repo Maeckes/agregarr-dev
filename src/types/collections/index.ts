@@ -215,6 +215,7 @@ export interface CollectionFormConfig {
   readonly customMovieTemplate?: string; // Custom template for movie collections when mediaType is 'both'
   readonly customTVTemplate?: string; // Custom template for TV collections when mediaType is 'both'
   readonly dynamicTitlePrefix?: string; // Text to prepend to dynamic titles (DYNAMIC_RANDOM_TITLE / DYNAMIC_CYCLE_TITLE)
+  readonly randomListCooldownDays?: number; // Random lists: days before the same list may be picked again (default 90)
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;
@@ -544,6 +545,7 @@ export interface CollectionConfigCreateRequest {
   readonly customMovieTemplate?: string;
   readonly customTVTemplate?: string;
   readonly dynamicTitlePrefix?: string;
+  readonly randomListCooldownDays?: number;
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;
@@ -748,6 +750,7 @@ export const toCollectionCreateRequest = (
     customMovieTemplate: config.customMovieTemplate,
     customTVTemplate: config.customTVTemplate,
     dynamicTitlePrefix: config.dynamicTitlePrefix,
+    randomListCooldownDays: config.randomListCooldownDays,
     visibilityConfig: config.visibilityConfig,
     // Explicitly exclude isActive - backend computes this
     maxItems: config.maxItems,

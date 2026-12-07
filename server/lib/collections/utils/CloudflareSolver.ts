@@ -64,6 +64,11 @@ export class CloudflareSolver {
     return `${instance}:${domain}`;
   }
 
+  /** True when at least one FlareSolverr-protocol solver is configured. */
+  public static hasSolvers(): boolean {
+    return this.getSolvers().length > 0;
+  }
+
   private static getSolvers(): CloudflareSolverInstance[] {
     return (getSettings().main.cloudflareSolvers ?? []).filter((s) => s?.url);
   }
