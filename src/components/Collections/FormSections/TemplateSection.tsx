@@ -226,7 +226,7 @@ const TemplateSection = ({
         ['letterboxd', 'trakt', 'imdb', 'tmdb'].includes(values.type ?? '') && (
           <div className="mt-4">
             <label htmlFor="randomListCooldownDays" className="text-label">
-              Random list cooldown (days)
+              Repeat after (days)
             </label>
             <div className="form-input-field mt-1">
               <Field
@@ -238,12 +238,7 @@ const TemplateSection = ({
                 onChange={handleChange}
               />
             </div>
-            <div className="label-tip">
-              A list this collection already showed is only picked again after
-              this many days (default 90). Lists that another collection
-              currently shows are always skipped while fresh lists are
-              available.
-            </div>
+            <div className="label-tip">Days before a list can repeat.</div>
           </div>
         )}
 
