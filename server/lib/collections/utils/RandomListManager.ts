@@ -1,6 +1,9 @@
 import type { TraktListResponse } from '@server/api/trakt';
 import type { LibraryItemsCache } from '@server/lib/collections/core/CollectionUtilities';
-import { isAllowedListTitle } from '@server/lib/collections/utils/listLanguage';
+import {
+  isAllowedListTitle,
+  isChartListTitle,
+} from '@server/lib/collections/utils/listLanguage';
 import logger from '@server/logger';
 import {
   buildTraktRedirectUri,
@@ -387,19 +390,34 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     libraryCache?: LibraryItemsCache,
     configId?: string
   ): Promise<{ url: string; title: string } | null> {
-    const result = await this.getRandomUrl(
-      sourceType,
-      maxItems,
-      targetMediaType,
-      libraryCache,
-      configId
-    );
-    if (!result) {
-      return null;
-    }
+    // Re-draw when the title shows a chart (trending, popular, ...) or a
+    // language other than English/German. A skipped list stays claimed for
+    // this sync run, so the next draw prefers another one.
+    const MAX_DRAWS = 5;
+    let fallback: { url: string; title: string } | null = null;
+    for (let draw = 0; draw < MAX_DRAWS; draw++) {
+      const result = await this.getRandomUrl(
+        sourceType,
+        maxItems,
+        targetMediaType,
+        libraryCache,
+        configId
+      );
+      if (!result) {
+        return fallback;
+      }
 
-    const title = await this.extractTitleFromUrl(result, sourceType);
-    return { url: result, title };
+      const title = await this.extractTitleFromUrl(result, sourceType);
+      if (isAllowedListTitle(title) && !isChartListTitle(title)) {
+        return { url: result, title };
+      }
+      logger.info(`Skipping random ${sourceType} list by title: ${title}`, {
+        label: 'RandomListManager',
+        url: result,
+      });
+      fallback ??= { url: result, title };
+    }
+    return fallback;
   }
 
   /**
@@ -994,7 +1012,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       if (targetMediaType === 'tv') return [];
       return (await this.getLetterboxdPool()).filter((url) => {
         const slug = url.match(/\/list\/([^/]+)/)?.[1];
-        return !slug || isAllowedListTitle(slug.replace(/-/g, ' '));
+        if (!slug) return true;
+        const words = slug.replace(/-/g, ' ');
+        return isAllowedListTitle(words) && !isChartListTitle(words);
       });
     }
     if (sourceType === 'mdblist') {
@@ -1003,7 +1023,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
       return lists
         .filter((l) => !targetMediaType || l.mediatype === wanted)
-        .filter((l) => isAllowedListTitle(l.name))
+        .filter(
+          (l) =>
+            isAllowedListTitle(l.name) &&
+            !isChartListTitle(l.name) &&
+            !this.MDBLIST_JUNK_NAME.test(l.name)
+        )
         .map((l) => l.url);
     }
 
@@ -2032,9 +2057,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     'nordic',
     'french',
     'spanish',
-    'hbo',
-    'netflix',
-    'apple tv',
+    'prestige',
+    'slow burn',
+    'binge',
     'a24',
     'criterion',
     'series',
@@ -2117,6 +2142,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     if (
       !name ||
       this.MDBLIST_JUNK_NAME.test(name) ||
+      isChartListTitle(name) ||
       !isAllowedListTitle(name)
     ) {
       return null;
@@ -2868,8 +2894,11 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           .replace(/&lrm;|&rlm;/g, '')
           .replace(/,\s*a\s+list\s+of\s+films?\s+by.*$/i, '')
           .replace(/\s*(•|&bull;|\||-)\s*Letterboxd.*$/i, '');
-        if (pageTitle && !isAllowedListTitle(pageTitle)) {
-          logger.debug(`Skipping non-English/German list: ${pageTitle}`, {
+        if (
+          pageTitle &&
+          (!isAllowedListTitle(pageTitle) || isChartListTitle(pageTitle))
+        ) {
+          logger.debug(`Skipping list by title: ${pageTitle}`, {
             label: 'RandomListManager',
             url,
           });

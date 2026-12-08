@@ -439,3 +439,30 @@ describe('MDBList random pool', () => {
     ).toBe('mdblist.com/lists/curator/great-dramas');
   });
 });
+
+describe('MDBList chart lists', () => {
+  const internals = RandomListManager as unknown as {
+    toMdblistPoolEntry(s: Record<string, unknown>): unknown;
+  };
+  const base = {
+    user_name: 'u',
+    slug: 's',
+    mediatype: 'show',
+    items: 50,
+    likes: 1,
+  };
+  it.each([
+    "Trakt's Trending Shows",
+    'Most Watched Shows This Week',
+    'Top 10 on Netflix',
+    'Latest TV Shows',
+    'Popular Movies',
+  ])('drops chart list %s', (name) => {
+    expect(internals.toMdblistPoolEntry({ ...base, name })).toBeNull();
+  });
+  it('keeps themed lists', () => {
+    expect(
+      internals.toMdblistPoolEntry({ ...base, name: 'Slow Burn Crime Dramas' })
+    ).not.toBeNull();
+  });
+});

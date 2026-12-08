@@ -228,7 +228,7 @@ const TemplateSection = ({
         ) && (
           <div className="mt-4">
             <label htmlFor="randomListCooldownDays" className="text-label">
-              Repeat after (days)
+              Reuse lists after (days)
             </label>
             <div className="form-input-field mt-1">
               <Field
@@ -240,7 +240,9 @@ const TemplateSection = ({
                 onChange={handleChange}
               />
             </div>
-            <div className="label-tip">Days before a list can repeat.</div>
+            <div className="label-tip">
+              A list this collection showed won&apos;t come back sooner.
+            </div>
           </div>
         )}
 

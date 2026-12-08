@@ -50,3 +50,12 @@ export function isAllowedListTitle(title: string): boolean {
   if (foreign >= 1 && allowed === 0 && accented > 0) return false;
   return true;
 }
+
+// Auto-updating charts (trending, popular, new releases, ...): Agregarr has
+// its own sources for these, so they are not themed random picks
+const CHART_TITLE =
+  /\b(trending|popular|most (watched|played|anticipated|collected|liked)|this (week|month|year)|of the (week|month)|weekly|daily|top ?10|box ?office|new (releases?|on|this)|latest|recently|upcoming|coming soon|now playing|airing|on (netflix|hbo|disney|prime|apple|hulu|max|paramount)|streaming|pirated|torrent)\b/i;
+
+export function isChartListTitle(title: string): boolean {
+  return CHART_TITLE.test(title);
+}
