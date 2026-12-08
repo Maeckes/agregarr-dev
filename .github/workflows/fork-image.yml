@@ -20,6 +20,22 @@ permissions:
   packages: write
 
 jobs:
+  # Type check runs beside the image build, so a broken commit shows up red
+  check:
+    if: github.repository != 'bitr8/agregarr-dev'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: yarn
+      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: yarn typecheck
+
   image:
     if: github.repository != 'bitr8/agregarr-dev'
     runs-on: ubuntu-22.04
@@ -47,10 +63,11 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64
           push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No layer cache: every commit rebuilds the app layers anyway, and
+          # exporting the cache took about 10 minutes per build
           build-args: |
             COMMIT_TAG=${{ github.sha }}
+            SKIP_NEXT_CHECKS=1
           tags: |
             ${{ steps.name.outputs.image }}:latest
             ${{ steps.name.outputs.image }}:${{ github.sha }}
