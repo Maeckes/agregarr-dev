@@ -889,6 +889,18 @@ export const getTemplatePresets = (
         ];
       case 'custom':
         return getCustomUrlPresets(fetchedTitles?.mdblist || '', 'mdblist');
+      case 'random':
+        return [
+          {
+            label: 'Dynamic Title from Random List',
+            value: 'DYNAMIC_RANDOM_TITLE',
+          },
+          {
+            label: 'Random MDBList {mediaType}s',
+            value: 'Random MDBList {mediaType}s',
+          },
+          { label: 'Custom', value: 'custom' },
+        ];
       default:
         return [{ label: 'Custom', value: 'custom' }];
     }

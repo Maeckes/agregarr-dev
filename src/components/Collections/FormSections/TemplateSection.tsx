@@ -223,7 +223,9 @@ const TemplateSection = ({
 
       {/* Random list cooldown */}
       {values.subtype === 'random' &&
-        ['letterboxd', 'trakt', 'imdb', 'tmdb'].includes(values.type ?? '') && (
+        ['letterboxd', 'trakt', 'imdb', 'tmdb', 'mdblist'].includes(
+          values.type ?? ''
+        ) && (
           <div className="mt-4">
             <label htmlFor="randomListCooldownDays" className="text-label">
               Repeat after (days)

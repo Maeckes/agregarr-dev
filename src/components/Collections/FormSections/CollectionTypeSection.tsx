@@ -339,6 +339,11 @@ const CollectionTypeSection = ({
             label: 'Custom List',
             description: 'Import a custom MDBList by URL',
           },
+          {
+            value: 'random',
+            label: 'Random Lists',
+            description: 'Randomly select from popular MDBList lists',
+          },
         ];
       case 'tvdb':
         return [

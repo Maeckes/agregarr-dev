@@ -364,3 +364,78 @@ describe('buildTmdbCollectionsFromLibrary media type', () => {
     expect(looked).toEqual([1001]);
   });
 });
+
+const mdblistMock = vi.hoisted(() => ({
+  getTopLists: vi.fn(),
+  searchLists: vi.fn(),
+}));
+
+vi.mock('@server/api/mdblist', () => ({
+  default: class {
+    getTopLists = mdblistMock.getTopLists;
+    searchLists = mdblistMock.searchLists;
+  },
+}));
+
+describe('MDBList random pool', () => {
+  const internals = RandomListManager as unknown as {
+    configDir: string;
+    getDiscoveredUrls(
+      sourceType: string,
+      targetMediaType?: 'movie' | 'tv'
+    ): Promise<string[]>;
+  };
+  const originalConfigDir = internals.configDir;
+  afterEach(() => {
+    internals.configDir = originalConfigDir;
+    state.settings = undefined;
+  });
+
+  const summary = (over: Record<string, unknown>) => ({
+    id: 1,
+    user_id: 1,
+    user_name: 'curator',
+    name: 'Great Dramas',
+    slug: 'great-dramas',
+    description: '',
+    mediatype: 'movie',
+    items: 100,
+    likes: 10,
+    ...over,
+  });
+
+  it('splits by media type, drops junk lists and persists the pool', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'random-lists-'));
+    internals.configDir = dir;
+    state.settings = { mdblist: { apiKey: 'test' } };
+    mdblistMock.getTopLists.mockResolvedValue([
+      summary({}),
+      summary({ slug: 'best-shows', name: 'Best Shows', mediatype: 'show' }),
+      summary({ slug: 'my-watchlist', name: 'My Watchlist' }),
+      summary({ slug: 'tiny', name: 'Tiny', items: 3 }),
+      summary({ slug: 'secret', name: 'Secret', private: true }),
+    ]);
+    mdblistMock.searchLists.mockResolvedValue([]);
+    try {
+      const movies = await internals.getDiscoveredUrls('mdblist', 'movie');
+      expect(movies).toEqual([
+        'https://mdblist.com/lists/curator/great-dramas',
+      ]);
+
+      mdblistMock.getTopLists.mockClear();
+      const shows = await internals.getDiscoveredUrls('mdblist', 'tv');
+      expect(shows).toEqual(['https://mdblist.com/lists/curator/best-shows']);
+      // Served from the persisted pool, no new API calls
+      expect(mdblistMock.getTopLists).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(dir, 'mdblist-pool.json'))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('normalizes MDBList URLs', () => {
+    expect(
+      normalizeListUrl('https://mdblist.com/lists/curator/great-dramas/?x=1')
+    ).toBe('mdblist.com/lists/curator/great-dramas');
+  });
+});

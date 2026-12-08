@@ -25,6 +25,7 @@ import type {
   SyncResult,
 } from '@server/lib/collections/core/types';
 import { CollectionSyncErrorType } from '@server/lib/collections/core/types';
+import { RandomListManager } from '@server/lib/collections/utils/RandomListManager';
 import type { CollectionConfig } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
@@ -41,6 +42,7 @@ interface MDBListCollectionItem extends CollectionItem {
  */
 export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
   private mdblistClients: Map<string, MDBListAPI> = new Map();
+  private dynamicRandomTitle: string | null = null;
 
   constructor() {
     super('mdblist');
@@ -191,7 +193,7 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
   public async fetchSourceData(
     config: CollectionConfig,
     options?: CollectionSyncOptions,
-    libraryCache?: LibraryItemsCache // eslint-disable-line @typescript-eslint/no-unused-vars
+    libraryCache?: LibraryItemsCache
   ): Promise<MDBListSourceData[]> {
     const settings = getSettings();
     const apiKey = settings.mdblist.apiKey;
@@ -215,24 +217,49 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
     const mediaType = getCollectionMediaType(config);
 
     try {
-      if (listType !== 'custom') {
-        throw this.createSyncError(
-          CollectionSyncErrorType.CONFIGURATION_ERROR,
-          `MDBList only supports custom lists. Invalid subtype: ${config.subtype}`
+      let listUrl: string;
+      if (listType === 'random') {
+        const randomResult = await RandomListManager.getRandomUrlWithTitle(
+          'mdblist',
+          9999,
+          mediaType,
+          libraryCache,
+          config.id
         );
-      }
-
-      if (!config.mdblistCustomListUrl) {
-        throw this.createSyncError(
-          CollectionSyncErrorType.CONFIGURATION_ERROR,
-          'Custom MDBList list URL is required'
-        );
+        if (!randomResult) {
+          throw this.createSyncError(
+            CollectionSyncErrorType.CONFIGURATION_ERROR,
+            `No random MDBList lists available with ${mediaType} content`
+          );
+        }
+        listUrl = randomResult.url;
+        if (config.template === 'DYNAMIC_RANDOM_TITLE') {
+          this.dynamicRandomTitle = randomResult.title;
+          const prefix = config.dynamicTitlePrefix || '';
+          this.updateCollectionConfigField(config.id, {
+            name: prefix
+              ? `${prefix} ${randomResult.title}`
+              : randomResult.title,
+          });
+        }
+        logger.info(`Using random MDBList list: ${listUrl}`, {
+          label: 'MDBList Collections',
+          collection: config.name,
+          randomUrl: listUrl,
+          listTitle: randomResult.title,
+        });
+      } else {
+        if (!config.mdblistCustomListUrl) {
+          throw this.createSyncError(
+            CollectionSyncErrorType.CONFIGURATION_ERROR,
+            'Custom MDBList list URL is required'
+          );
+        }
+        listUrl = config.mdblistCustomListUrl;
       }
 
       // Strip query parameters from URL before calling MDBList API
-      const cleanUrl =
-        config.mdblistCustomListUrl?.split('?')[0] ||
-        config.mdblistCustomListUrl;
+      const cleanUrl = listUrl.split('?')[0] || listUrl;
 
       const customListData: MDBListResponse = await mdblistClient.getCustomList(
         cleanUrl,
@@ -282,7 +309,7 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
         label: 'MDBList Collections',
         listType,
         mediaType,
-        url: config.mdblistCustomListUrl,
+        url: config.mdblistCustomListUrl ?? config.subtype,
         errorType:
           error instanceof Error ? error.constructor.name : typeof error,
       });
@@ -501,15 +528,31 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
       return false;
     }
 
-    // Only custom lists are supported
-    return config.subtype === 'custom';
+    return config.subtype === 'custom' || config.subtype === 'random';
   }
 
-  private getListTypeFromSubtype(subtype: string | undefined): string {
-    if (!subtype) return 'custom';
+  private getListTypeFromSubtype(
+    subtype: string | undefined
+  ): 'custom' | 'random' {
+    return subtype === 'random' ? 'random' : 'custom';
+  }
 
-    // Only custom lists are supported
-    return subtype === 'custom' ? 'custom' : 'custom';
+  public async generateCollectionNameWithCustom(
+    config: CollectionConfig,
+    mediaType: 'movie' | 'tv',
+    libraryCache?: LibraryItemsCache
+  ): Promise<string> {
+    if (config.template === 'DYNAMIC_RANDOM_TITLE' && this.dynamicRandomTitle) {
+      const prefix = config.dynamicTitlePrefix || '';
+      return prefix
+        ? `${prefix} ${this.dynamicRandomTitle}`
+        : this.dynamicRandomTitle;
+    }
+    return super.generateCollectionNameWithCustom(
+      config,
+      mediaType,
+      libraryCache
+    );
   }
 
   private async handleAutoRequests(

@@ -22,8 +22,30 @@ export function normalizeListUrl(url: string): string {
       .replace(/^imdb\.com\/[a-z]{2}(-[a-z]{2})?\//, 'imdb.com/')
       .match(/^imdb\.com\/list\/ls\d+/) ??
     bare.match(/^letterboxd\.com\/[^/]+\/list\/[^/]+/) ??
-    bare.match(/^trakt\.tv\/users\/[^/]+\/lists\/[^/]+/);
+    bare.match(/^trakt\.tv\/users\/[^/]+\/lists\/[^/]+/) ??
+    bare.match(/^mdblist\.com\/lists\/[^/]+\/[^/]+/);
   return canonical ? canonical[0] : bare;
+}
+
+export type RandomListSource =
+  | 'trakt'
+  | 'tmdb'
+  | 'imdb'
+  | 'letterboxd'
+  | 'mdblist';
+
+interface MdblistPoolEntry {
+  url: string;
+  name: string;
+  mediatype: 'movie' | 'show';
+  items: number;
+  likes: number;
+}
+
+interface MdblistPool {
+  lists: MdblistPoolEntry[];
+  queries: Record<string, number>; // search query -> last run (ms)
+  lastGrownAt: number;
 }
 
 interface RandomListHistoryEntry {
@@ -228,6 +250,20 @@ https://letterboxd.com/imthelizardking/list/rotten-tomatoes-300-best-movies-of-a
 https://letterboxd.com/jbutts15/list/the-complete-criterion-collection/
 https://letterboxd.com/dave/list/imdb-top-250/
 `,
+      mdblist: `# MDBList Random Lists Configuration
+#
+# Add one MDBList list URL per line below to override the default random pool
+# (popular MDBList lists, grown over time, for movies and shows)
+# Set enabled=true and add custom URLs below to use your own lists instead
+# Add exclude=URL lines to keep specific lists out of the random rotation
+
+enabled=false
+
+# Example URLs (set enabled=true to activate):
+
+https://mdblist.com/lists/linaspurinis/top-watched-movies-of-the-week
+https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
+`,
     };
 
     for (const [sourceType, template] of Object.entries(templates)) {
@@ -254,9 +290,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
   /**
    * Check if random lists are enabled for a given source type
    */
-  public static isEnabled(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
-  ): boolean {
+  public static isEnabled(sourceType: RandomListSource): boolean {
     const config = this.readConfig(sourceType);
     return config.enabled;
   }
@@ -266,7 +300,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * Priority: User config > Dynamically discovered lists
    */
   public static async getRandomUrls(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     targetMediaType?: 'movie' | 'tv'
   ): Promise<string[]> {
     const config = this.readConfig(sourceType);
@@ -324,7 +358,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
   }
 
   private static applyExclusions(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     pool: string[],
     excludes: string[] = this.readConfig(sourceType).excludes
   ): string[] {
@@ -346,7 +380,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * Get a random URL with title for a given source type with optional media type validation
    */
   public static async getRandomUrlWithTitle(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     maxItems: number,
     targetMediaType?: 'movie' | 'tv',
     libraryCache?: LibraryItemsCache,
@@ -372,7 +406,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    */
   private static async extractTitleFromUrl(
     url: string,
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
+    sourceType: RandomListSource
   ): Promise<string> {
     try {
       switch (sourceType) {
@@ -542,6 +576,14 @@ https://letterboxd.com/dave/list/imdb-top-250/
           return 'Letterboxd List';
         }
 
+        case 'mdblist': {
+          const key = normalizeListUrl(url);
+          const known = this.readMdblistPool().lists.find(
+            (l) => normalizeListUrl(l.url) === key
+          );
+          return known?.name || 'MDBList List';
+        }
+
         default:
           return 'Random List';
       }
@@ -630,7 +672,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    */
   private static async getRandomListUsage(
     configId?: string,
-    sourceType?: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
+    sourceType?: RandomListSource
   ): Promise<{
     inUse: Set<string>;
     coolingDown: Set<string>;
@@ -649,7 +691,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
         : undefined;
 
       const listPattern =
-        /^(https?:\/\/)?(www\.)?(letterboxd\.com\/[^/]+\/list\/|trakt\.tv\/users\/[^/]+\/lists\/|imdb\.com\/(.*\/)?list\/ls|themoviedb\.org\/collection\/)/i;
+        /^(https?:\/\/)?(www\.)?(letterboxd\.com\/[^/]+\/list\/|mdblist\.com\/lists\/[^/]+\/[^/]+|trakt\.tv\/users\/[^/]+\/lists\/|imdb\.com\/(.*\/)?list\/ls|themoviedb\.org\/collection\/)/i;
       const scan = (value: unknown, key?: string): void => {
         if (key === 'randomListHistory') return;
         if (typeof value === 'string') {
@@ -767,7 +809,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * Validates that the URL contains enough items of the target media type
    */
   public static async getRandomUrl(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     maxItems: number,
     targetMediaType?: 'movie' | 'tv',
     libraryCache?: LibraryItemsCache,
@@ -941,12 +983,20 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * Get dynamically discovered URLs for a source type
    */
   private static async getDiscoveredUrls(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     targetMediaType?: 'movie' | 'tv'
   ): Promise<string[]> {
     if (sourceType === 'letterboxd') {
       // Letterboxd is movie-only; its pool persists and grows across syncs
       return targetMediaType === 'tv' ? [] : this.getLetterboxdPool();
+    }
+    if (sourceType === 'mdblist') {
+      // MDBList pool persists and grows across syncs, split by media type
+      const lists = await this.getMdblistPool();
+      const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
+      return lists
+        .filter((l) => !targetMediaType || l.mediatype === wanted)
+        .map((l) => l.url);
     }
 
     const now = Date.now();
@@ -1051,7 +1101,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * Discover lists dynamically for each source type
    */
   private static async discoverLists(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     targetMediaType?: 'movie' | 'tv'
   ): Promise<string[]> {
     switch (sourceType) {
@@ -1063,6 +1113,8 @@ https://letterboxd.com/dave/list/imdb-top-250/
         return this.discoverImdbLists(targetMediaType);
       case 'letterboxd':
         return this.discoverLetterboxdLists();
+      case 'mdblist':
+        return (await this.getMdblistPool()).map((l) => l.url);
       default:
         throw new Error(`Unknown source type: ${sourceType}`);
     }
@@ -1916,12 +1968,324 @@ https://letterboxd.com/dave/list/imdb-top-250/
     return this.letterboxdPoolGrowth;
   }
 
+  // MDBList pool: grown from the top lists and rotating keyword searches
+  private static readonly MDBLIST_POOL_GROW_INTERVAL = 6 * 60 * 60 * 1000; // 6 hours
+  private static readonly MDBLIST_QUERIES_PER_GROW = 4;
+  private static readonly MDBLIST_QUERY_RERUN_AFTER = 30 * 24 * 60 * 60 * 1000; // 30 days
+  private static readonly MDBLIST_POOL_MAX = 10000;
+  private static readonly MDBLIST_MIN_ITEMS = 15;
+  private static readonly MDBLIST_MAX_ITEMS = 2000;
+  // Personal or automation lists rather than curated ones
+  private static readonly MDBLIST_JUNK_NAME =
+    /\b(watch ?list|watched|to[- ]?watch|seen|my list|my movies|my shows|plex|radarr|sonarr|kometa|requests?|downloaded|library|test)\b/i;
+  private static readonly MDBLIST_SEED_QUERIES = [
+    'best',
+    'top rated',
+    'must watch',
+    'hidden gems',
+    'underrated',
+    'cult',
+    'classic',
+    'award',
+    'emmy',
+    'oscar',
+    'drama',
+    'comedy',
+    'sitcom',
+    'thriller',
+    'crime',
+    'true crime',
+    'mystery',
+    'horror',
+    'sci-fi',
+    'fantasy',
+    'romance',
+    'animation',
+    'anime',
+    'documentary',
+    'docuseries',
+    'miniseries',
+    'limited series',
+    'war',
+    'western',
+    'family',
+    'feel good',
+    'cozy',
+    'christmas',
+    'halloween',
+    'mind bending',
+    'dystopian',
+    'space',
+    'heist',
+    'coming of age',
+    'british',
+    'korean',
+    'japanese',
+    'nordic',
+    'french',
+    'spanish',
+    'hbo',
+    'netflix',
+    'apple tv',
+    'a24',
+    'criterion',
+    'series',
+    'shows',
+  ];
+  private static mdblistPoolGrowth: Promise<MdblistPoolEntry[]> | null = null;
+
+  private static mdblistPoolPath(): string | null {
+    return this.configDir
+      ? path.join(this.configDir, 'mdblist-pool.json')
+      : null;
+  }
+
+  private static readMdblistPool(): MdblistPool {
+    const empty: MdblistPool = { lists: [], queries: {}, lastGrownAt: 0 };
+    const file = this.mdblistPoolPath();
+    if (!file || !fs.existsSync(file)) return empty;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      return {
+        lists: Array.isArray(parsed.lists)
+          ? parsed.lists.filter(
+              (l: Partial<MdblistPoolEntry>) =>
+                l &&
+                typeof l.url === 'string' &&
+                (l.mediatype === 'movie' || l.mediatype === 'show')
+            )
+          : [],
+        queries:
+          parsed.queries && typeof parsed.queries === 'object'
+            ? parsed.queries
+            : {},
+        lastGrownAt:
+          typeof parsed.lastGrownAt === 'number' ? parsed.lastGrownAt : 0,
+      };
+    } catch (error) {
+      logger.warn('Failed to read MDBList pool, starting fresh', {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return empty;
+    }
+  }
+
+  private static writeMdblistPool(pool: MdblistPool): void {
+    const file = this.mdblistPoolPath();
+    if (!file) return;
+    try {
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(pool));
+      fs.renameSync(tmp, file);
+    } catch (error) {
+      logger.warn('Failed to persist MDBList pool', {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private static toMdblistPoolEntry(summary: {
+    user_name?: string;
+    slug?: string;
+    name?: string;
+    mediatype?: string;
+    items?: number;
+    likes?: number;
+    private?: boolean;
+  }): MdblistPoolEntry | null {
+    if (!summary || summary.private || !summary.user_name || !summary.slug) {
+      return null;
+    }
+    if (summary.mediatype !== 'movie' && summary.mediatype !== 'show') {
+      return null;
+    }
+    const items = Number(summary.items) || 0;
+    if (items < this.MDBLIST_MIN_ITEMS || items > this.MDBLIST_MAX_ITEMS) {
+      return null;
+    }
+    const name = (summary.name || '').trim();
+    if (!name || this.MDBLIST_JUNK_NAME.test(name)) return null;
+    return {
+      url: `https://mdblist.com/lists/${summary.user_name}/${summary.slug}`,
+      name,
+      mediatype: summary.mediatype,
+      items,
+      likes: Number(summary.likes) || 0,
+    };
+  }
+
+  /**
+   * Pick seed searches not run within the rerun window, at random
+   */
+  private static pickMdblistQueries(pool: MdblistPool, now: number): string[] {
+    const stale = this.MDBLIST_SEED_QUERIES.filter(
+      (q) => now - (pool.queries[q] ?? 0) > this.MDBLIST_QUERY_RERUN_AFTER
+    );
+    const picked: string[] = [];
+    while (picked.length < this.MDBLIST_QUERIES_PER_GROW && stale.length > 0) {
+      const i = Math.floor(Math.random() * stale.length);
+      picked.push(stale.splice(i, 1)[0]);
+    }
+    return picked;
+  }
+
+  private static async getMdblistPool(): Promise<MdblistPoolEntry[]> {
+    const pool = this.readMdblistPool();
+    const now = Date.now();
+    if (
+      pool.lists.length > 0 &&
+      now - pool.lastGrownAt < this.MDBLIST_POOL_GROW_INTERVAL
+    ) {
+      return pool.lists;
+    }
+
+    if (!this.mdblistPoolGrowth) {
+      this.mdblistPoolGrowth = (async () => {
+        const { getSettings } = await import('@server/lib/settings');
+        const apiKey = getSettings().mdblist?.apiKey;
+        if (!apiKey) {
+          logger.warn('MDBList API key not configured, no random lists', {
+            label: 'RandomListManager',
+          });
+          return pool.lists;
+        }
+        const { default: MDBListAPI } = await import('@server/api/mdblist');
+        const client = new MDBListAPI(apiKey);
+
+        const found: MdblistPoolEntry[] = [];
+        const ranQueries: string[] = [];
+        const collect = (summaries: unknown) => {
+          if (!Array.isArray(summaries)) return;
+          for (const s of summaries) {
+            const entry = this.toMdblistPoolEntry(s);
+            if (entry) found.push(entry);
+          }
+        };
+
+        try {
+          collect(await client.getTopLists());
+        } catch {
+          // logged by the API client
+        }
+        for (const query of this.pickMdblistQueries(pool, now)) {
+          try {
+            collect(await client.searchLists(query));
+            ranQueries.push(query);
+          } catch {
+            // logged by the API client
+          }
+        }
+
+        const byUrl = new Map<string, MdblistPoolEntry>();
+        for (const l of pool.lists) byUrl.set(normalizeListUrl(l.url), l);
+        for (const l of found) byUrl.set(normalizeListUrl(l.url), l);
+        let lists = Array.from(byUrl.values());
+        if (lists.length > this.MDBLIST_POOL_MAX) {
+          lists = lists.slice(lists.length - this.MDBLIST_POOL_MAX);
+        }
+
+        const updated: MdblistPool = {
+          lists,
+          queries: { ...pool.queries },
+          lastGrownAt: now,
+        };
+        for (const q of ranQueries) updated.queries[q] = now;
+        // On total failure keep lastGrownAt unchanged unless we have a pool
+        // to serve, so an empty pool retries on the next sync
+        if (found.length > 0 || pool.lists.length > 0) {
+          this.writeMdblistPool(updated);
+        }
+
+        const count = (t: 'movie' | 'show') =>
+          lists.filter((l) => l.mediatype === t).length;
+        logger.info(
+          `MDBList random pool: ${lists.length} lists (+${
+            lists.length - pool.lists.length
+          } new; ${count('movie')} movie, ${count('show')} show)`,
+          {
+            label: 'RandomListManager',
+            queries: ranQueries,
+            poolSize: lists.length,
+          }
+        );
+        return lists;
+      })().finally(() => {
+        this.mdblistPoolGrowth = null;
+      });
+    }
+    return this.mdblistPoolGrowth;
+  }
+
+  /**
+   * Validate an MDBList list: it must hold the target media type and at least
+   * 4 titles that are already in the Plex library
+   */
+  private static async validateMdblistUrl(
+    url: string,
+    targetMediaType: 'movie' | 'tv',
+    libraryCache?: LibraryItemsCache
+  ): Promise<boolean> {
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const apiKey = getSettings().mdblist?.apiKey;
+      if (!apiKey) return false;
+      const { default: MDBListAPI } = await import('@server/api/mdblist');
+      const client = new MDBListAPI(apiKey);
+      const data = await client.getCustomList(url, { limit: 500 });
+      const items = (targetMediaType === 'tv' ? data.shows : data.movies) ?? [];
+      if (items.length === 0) return false;
+      if (!libraryCache) return true;
+
+      const tmdbIds = new Set<number>();
+      const tvdbIds = new Set<number>();
+      const imdbIds = new Set<string>();
+      for (const libraryKey in libraryCache) {
+        for (const item of libraryCache[libraryKey]) {
+          for (const guid of item.Guid ?? []) {
+            if (guid.id.startsWith('tmdb://')) {
+              const id = parseInt(guid.id.slice(7), 10);
+              if (!isNaN(id)) tmdbIds.add(id);
+            } else if (guid.id.startsWith('tvdb://')) {
+              const id = parseInt(guid.id.slice(7), 10);
+              if (!isNaN(id)) tvdbIds.add(id);
+            } else if (guid.id.startsWith('imdb://')) {
+              imdbIds.add(guid.id.slice(7));
+            }
+          }
+        }
+      }
+
+      let matches = 0;
+      for (const item of items) {
+        if (
+          tmdbIds.has(item.id) ||
+          (item.tvdb_id && tvdbIds.has(item.tvdb_id)) ||
+          (item.imdb_id && imdbIds.has(item.imdb_id))
+        ) {
+          matches++;
+          if (matches >= 4) return true;
+        }
+      }
+      return false;
+    } catch (error) {
+      logger.debug(`MDBList validation failed for ${url}`, {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
+  }
+
   /**
    * Read and parse config file for a source type
    */
-  private static readConfig(
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
-  ): { enabled: boolean; urls: string[]; excludes: string[] } {
+  private static readConfig(sourceType: RandomListSource): {
+    enabled: boolean;
+    urls: string[];
+    excludes: string[];
+  } {
     const now = Date.now();
     const cached = this.cache.get(sourceType);
 
@@ -2029,9 +2393,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
   /**
    * Clear cache for a specific source type or all cache
    */
-  public static clearCache(
-    sourceType?: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
-  ): void {
+  public static clearCache(sourceType?: RandomListSource): void {
     if (sourceType) {
       this.cache.delete(sourceType);
     } else {
@@ -2080,7 +2442,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
    */
   private static async validateUrlForMediaType(
     url: string,
-    sourceType: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd',
+    sourceType: RandomListSource,
     targetMediaType: 'movie' | 'tv',
     maxItems: number,
     libraryCache?: LibraryItemsCache
@@ -2116,6 +2478,12 @@ https://letterboxd.com/dave/list/imdb-top-250/
             url,
             targetMediaType,
             maxItems,
+            libraryCache
+          );
+        case 'mdblist':
+          return await this.validateMdblistUrl(
+            url,
+            targetMediaType,
             libraryCache
           );
         default:
