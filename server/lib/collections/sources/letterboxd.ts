@@ -1051,7 +1051,7 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         // Strip year suffix like "(2004)" since year is extracted separately
         title = title.replace(/\s*\(\d{4}\)$/, '');
         title = title
-          .replace(/&lrm;/g, '') // Remove left-to-right mark
+          .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
           .replace(/&rlm;/g, '') // Remove right-to-left mark
           .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
           .replace(/&ndash;/g, '–') // Replace en-dash
@@ -1149,7 +1149,7 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
 
       // Decode HTML entities first
       title = title
-        .replace(/&lrm;/g, '') // Remove left-to-right mark
+        .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
         .replace(/&rlm;/g, '') // Remove right-to-left mark
         .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
         .replace(/&ndash;/g, '–') // Replace en-dash

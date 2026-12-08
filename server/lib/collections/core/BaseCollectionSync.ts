@@ -2421,6 +2421,25 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
           return { ratingKeyIsStale: true };
         }
       }
+
+      // Plex keeps a promoted hub's old title after a rename
+      if (libraryKey) {
+        try {
+          await plexClient.refreshStaleHubTitle(
+            libraryKey,
+            collectionRatingKey,
+            collectionName
+          );
+        } catch (hubError) {
+          logger.warn(
+            `Could not refresh the Home row title of ${collectionName}`,
+            {
+              label: 'Collection Update',
+              error: extractErrorMessage(hubError),
+            }
+          );
+        }
+      }
     }
 
     // Update sort title if needed - for Agregarr-created collections

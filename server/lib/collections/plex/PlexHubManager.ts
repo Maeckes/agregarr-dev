@@ -758,6 +758,40 @@ class PlexHubManager {
   }
 
   /**
+   * Plex keeps the title a collection had when it was promoted on its hub,
+   * so Home rows keep the old name after a rename. Re-promote the hub (with
+   * the same visibility) when its title is stale. Returns true if refreshed.
+   */
+  public async refreshStaleHubTitle(
+    sectionId: string,
+    collectionRatingKey: string,
+    title: string
+  ): Promise<boolean> {
+    const clean = (t: string) => t.replace(/[\u200e\u200f]/g, '').trim();
+    const identifier = `custom.collection.${sectionId}.${collectionRatingKey}`;
+    const mgmt = await this.getCachedHubManagement(sectionId);
+    const hub = mgmt?.MediaContainer?.Hub?.find(
+      (h) => h.identifier === identifier
+    );
+    if (!hub || clean(hub.title ?? '') === clean(title)) return false;
+
+    const visibility = {
+      promotedToRecommended: hub.promotedToRecommended,
+      promotedToOwnHome: hub.promotedToOwnHome,
+      promotedToSharedHome: hub.promotedToSharedHome,
+    };
+    logger.info(`Refreshing Home row title: "${hub.title}" -> "${title}"`, {
+      label: 'Plex API',
+      sectionId,
+      identifier,
+    });
+    await this.deleteHubItem(sectionId, identifier);
+    await this.promoteCollectionToHub(collectionRatingKey, sectionId);
+    await this.updateHubVisibility(sectionId, identifier, visibility);
+    return true;
+  }
+
+  /**
    * Promote a collection to hub management (makes it available for visibility/ordering management)
    * @param collectionRatingKey The rating key of the collection to promote
    * @param libraryId The library ID where the collection exists

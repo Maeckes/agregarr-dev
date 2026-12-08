@@ -3039,6 +3039,21 @@ class PlexAPI {
   }
 
   /**
+   * Re-promote a collection's hub when Plex still shows its old title
+   */
+  public async refreshStaleHubTitle(
+    sectionId: string,
+    collectionRatingKey: string,
+    title: string
+  ): Promise<boolean> {
+    return this.hubManager.refreshStaleHubTitle(
+      sectionId,
+      collectionRatingKey,
+      title
+    );
+  }
+
+  /**
    * Promote a collection to hub management
    */
   public async promoteCollectionToHub(

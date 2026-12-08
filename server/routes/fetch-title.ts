@@ -341,7 +341,7 @@ fetchTitleRoutes.get('/', isAuthenticated(), async (req, res) => {
           if (rawTitle && typeof rawTitle === 'string') {
             // Decode HTML entities (same as RandomListManager and Letterboxd)
             title = rawTitle
-              .replace(/&lrm;/g, '') // Remove left-to-right mark
+              .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
               .replace(/&rlm;/g, '') // Remove right-to-left mark
               .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
               .replace(/&ndash;/g, '–') // Replace en-dash
@@ -503,7 +503,7 @@ fetchTitleRoutes.get('/', isAuthenticated(), async (req, res) => {
 
               // Decode HTML entities
               rawTitle = rawTitle
-                .replace(/&lrm;/g, '') // Remove left-to-right mark
+                .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
                 .replace(/&rlm;/g, '') // Remove right-to-left mark
                 .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
                 .replace(/&ndash;/g, '–') // Replace en-dash

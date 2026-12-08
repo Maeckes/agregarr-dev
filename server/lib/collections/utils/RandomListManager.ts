@@ -534,7 +534,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
             // Decode HTML entities (same as Letterboxd)
             title = title
-              .replace(/&lrm;/g, '') // Remove left-to-right mark
+              .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
               .replace(/&rlm;/g, '') // Remove right-to-left mark
               .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
               .replace(/&ndash;/g, '–') // Replace en-dash
@@ -577,7 +577,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
             // Decode HTML entities
             rawTitle = rawTitle
-              .replace(/&lrm;/g, '') // Remove left-to-right mark
+              .replace(/&lrm;|&rlm;|[\u200e\u200f]/g, '') // Remove left-to-right/right-to-left marks
               .replace(/&rlm;/g, '') // Remove right-to-left mark
               .replace(/&bull;/g, '•') // Replace bullet entity with actual bullet
               .replace(/&ndash;/g, '–') // Replace en-dash
