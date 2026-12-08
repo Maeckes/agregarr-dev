@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import {
+  easterSunday,
+  resolveActiveTheme,
+  resolveDaySpec,
+  themeTags,
+} from './schedule';
+
+const iso = (ms: number | null) =>
+  ms === null ? null : new Date(ms).toISOString().slice(0, 10);
+
+describe('day specs', () => {
+  it('computes Easter', () => {
+    expect(iso(easterSunday(2026))).toBe('2026-04-05');
+    expect(iso(easterSunday(2027))).toBe('2027-03-28');
+  });
+  it.each([
+    ['24-12', 2026, '2026-12-24'],
+    ['24.12-3', 2026, '2026-12-21'],
+    ['easter-2', 2026, '2026-04-03'],
+    ['good-friday', 2026, '2026-04-03'],
+    ['pentecost', 2026, '2026-05-24'],
+    ['advent1', 2026, '2026-11-29'],
+    ['advent1', 2027, '2027-11-28'],
+    ['thanksgiving', 2026, '2026-11-26'],
+    ['31-10+1', 2026, '2026-11-01'],
+  ])('%s in %i', (spec, year, expected) => {
+    expect(iso(resolveDaySpec(spec as string, year as number))).toBe(expected);
+  });
+  it('rejects nonsense', () => {
+    expect(resolveDaySpec('soon', 2026)).toBeNull();
+    expect(resolveDaySpec('32-01', 2026)).toBeNull();
+  });
+});
+
+describe('resolveActiveTheme', () => {
+  const program = {
+    rotation: { themes: ['drama', 'thriller', 'comedy'], everyDays: 7 },
+    events: [
+      {
+        name: 'Christmas',
+        start: 'advent1',
+        end: '26-12',
+        theme: 'christmas, cozy',
+      },
+      { name: 'New Year', start: '30-12', end: '02-01', theme: 'party' },
+      { name: 'Easter', start: 'easter-2', end: 'easter+1', theme: 'easter' },
+    ],
+  };
+  const at = (s: string) => new Date(`${s}T12:00:00`);
+
+  it('events win over the rotation', () => {
+    expect(resolveActiveTheme(program, undefined, at('2026-12-10'))).toEqual({
+      theme: 'christmas, cozy',
+      source: 'event',
+      eventName: 'Christmas',
+    });
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-04-06'))?.theme
+    ).toBe('easter');
+  });
+  it('handles events across New Year', () => {
+    expect(
+      resolveActiveTheme(program, undefined, at('2027-01-01'))?.theme
+    ).toBe('party');
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-12-31'))?.theme
+    ).toBe('party');
+  });
+  it('rotates weekly from the anchor', () => {
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-01-05'))?.theme
+    ).toBe('drama');
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-01-12'))?.theme
+    ).toBe('thriller');
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-01-19'))?.theme
+    ).toBe('comedy');
+    expect(
+      resolveActiveTheme(program, undefined, at('2026-01-26'))?.theme
+    ).toBe('drama');
+    expect(
+      resolveActiveTheme(program, undefined, at('2025-12-29'))?.theme
+    ).toBe('comedy');
+  });
+  it('falls back to the default theme, then none', () => {
+    expect(resolveActiveTheme({}, 'lonely', at('2026-06-01'))).toEqual({
+      theme: 'lonely',
+      source: 'default',
+    });
+    expect(resolveActiveTheme(undefined, '', at('2026-06-01'))).toBeNull();
+  });
+  it('makes tag slugs', () => {
+    expect(
+      themeTags('Cozy, Christmas Movies; urban loneliness|Amélie')
+    ).toEqual(['cozy', 'christmas-movies', 'urban-loneliness', 'amelie']);
+  });
+});

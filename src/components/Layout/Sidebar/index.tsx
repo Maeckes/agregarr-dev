@@ -6,6 +6,7 @@ import { useUser } from '@app/hooks/useUser';
 import { Transition } from '@headlessui/react';
 import {
   ArrowPathRoundedSquareIcon,
+  CalendarDaysIcon,
   ChartBarIcon,
   CogIcon,
   HomeIcon,
@@ -27,6 +28,7 @@ export const menuMessages = defineMessages({
   library: 'Library',
   allcollections: 'All Collections',
   rotation: 'Rotation',
+  program: 'Program',
   posters: 'Posters',
   settings: 'Settings',
 });
@@ -94,6 +96,13 @@ const SidebarLinks: SidebarLinkProps[] = [
     svgIcon: <ArrowPathRoundedSquareIcon className="mr-3 h-6 w-6" />,
     activeRegExp: /^\/rotation/,
     dataTestId: 'sidebar-menu-rotation',
+  },
+  {
+    href: '/program',
+    messagesKey: 'program',
+    svgIcon: <CalendarDaysIcon className="mr-3 h-6 w-6" />,
+    activeRegExp: /^\/program/,
+    dataTestId: 'sidebar-menu-program',
   },
   {
     href: '/posters',

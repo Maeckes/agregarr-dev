@@ -902,6 +902,7 @@
   "components.Layout.Sidebar.library": "Library",
   "components.Layout.Sidebar.posters": "Posters",
   "components.Layout.Sidebar.recommended": "Recommended",
+  "components.Layout.Sidebar.program": "Program",
   "components.Layout.Sidebar.rotation": "Rotation",
   "components.Layout.Sidebar.settings": "Settings",
   "components.Layout.UserDropdown.signout": "Sign Out",

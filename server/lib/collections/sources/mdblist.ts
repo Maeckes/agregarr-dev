@@ -25,6 +25,7 @@ import type {
   SyncResult,
 } from '@server/lib/collections/core/types';
 import { CollectionSyncErrorType } from '@server/lib/collections/core/types';
+import { resolveActiveTheme } from '@server/lib/collections/program/schedule';
 import { RandomListManager } from '@server/lib/collections/utils/RandomListManager';
 import type { CollectionConfig } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
@@ -224,7 +225,8 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
           9999,
           mediaType,
           libraryCache,
-          config.id
+          config.id,
+          resolveActiveTheme(config.program, config.randomTheme)?.theme
         );
         if (!randomResult) {
           throw this.createSyncError(

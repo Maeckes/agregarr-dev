@@ -1,0 +1,257 @@
+import type {
+  CollectionProgram,
+  ProgramEvent,
+} from '@server/lib/collections/program/schedule';
+import {
+  isValidDaySpec,
+  resolveActiveTheme,
+} from '@server/lib/collections/program/schedule';
+import { getSettings } from '@server/lib/settings';
+import { Router } from 'express';
+
+/**
+ * Program API: themes and schedules of random Letterboxd/MDBList collections.
+ *
+ *   GET  /program?days=365   all programmable collections + resolved timeline
+ *   PUT  /program            { collections: [{ id, randomTheme?, program? }] }
+ *   GET  /program/:id        one collection's theme and program
+ *   PUT  /program/:id        { randomTheme?, program? }
+ *
+ * The JSON is meant to be edited by hand or generated (e.g. by an AI) and
+ * sent back with PUT.
+ */
+
+const PROGRAMMABLE_TYPES = ['letterboxd', 'mdblist'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface ConfigLike {
+  id: string;
+  name: string;
+  type?: string;
+  subtype?: string;
+  libraryId?: string | string[];
+  libraryName?: string;
+  randomTheme?: string;
+  program?: CollectionProgram;
+}
+
+class ProgramValidationError extends Error {}
+
+const isProgrammable = (c: ConfigLike) =>
+  c.subtype === 'random' && PROGRAMMABLE_TYPES.includes(c.type ?? '');
+
+function validateProgram(input: unknown): CollectionProgram | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new ProgramValidationError('program must be an object');
+  }
+  const raw = input as Record<string, unknown>;
+  const program: CollectionProgram = {};
+
+  if (raw.rotation !== undefined && raw.rotation !== null) {
+    const r = raw.rotation as Record<string, unknown>;
+    if (
+      !Array.isArray(r.themes) ||
+      r.themes.some((t) => typeof t !== 'string')
+    ) {
+      throw new ProgramValidationError(
+        'rotation.themes must be a string array'
+      );
+    }
+    const everyDays = Number(r.everyDays ?? 7);
+    if (!Number.isFinite(everyDays) || everyDays < 1) {
+      throw new ProgramValidationError('rotation.everyDays must be >= 1');
+    }
+    if (r.anchor !== undefined && isNaN(Date.parse(String(r.anchor)))) {
+      throw new ProgramValidationError('rotation.anchor must be a date');
+    }
+    const themes = (r.themes as string[]).map((t) => t.trim()).filter(Boolean);
+    if (themes.length > 0) {
+      program.rotation = {
+        themes,
+        everyDays: Math.floor(everyDays),
+        ...(r.anchor !== undefined && { anchor: String(r.anchor) }),
+      };
+    }
+  }
+
+  if (raw.events !== undefined && raw.events !== null) {
+    if (!Array.isArray(raw.events)) {
+      throw new ProgramValidationError('events must be an array');
+    }
+    program.events = raw.events.map((e, i): ProgramEvent => {
+      const ev = (e ?? {}) as Record<string, unknown>;
+      const start = String(ev.start ?? '').trim();
+      const end = String(ev.end ?? ev.start ?? '').trim();
+      if (!isValidDaySpec(start) || !isValidDaySpec(end)) {
+        throw new ProgramValidationError(
+          `events[${i}]: invalid day (use 24-12, easter-2, advent1, ...)`
+        );
+      }
+      return {
+        name: String(ev.name ?? '').trim(),
+        start,
+        end,
+        theme: String(ev.theme ?? '').trim(),
+      };
+    });
+    if (program.events.length === 0) delete program.events;
+  }
+  return program;
+}
+
+function timeline(config: ConfigLike, from: number, days: number) {
+  const segments: {
+    from: string;
+    to: string;
+    theme: string | null;
+    source: string | null;
+    eventName?: string;
+  }[] = [];
+  for (let i = 0; i < days; i++) {
+    const day = new Date(from + i * DAY_MS);
+    // resolveActiveTheme works on local calendar days
+    const local = new Date(
+      day.getUTCFullYear(),
+      day.getUTCMonth(),
+      day.getUTCDate(),
+      12
+    );
+    const active = resolveActiveTheme(
+      config.program,
+      config.randomTheme,
+      local
+    );
+    const iso = day.toISOString().slice(0, 10);
+    const last = segments[segments.length - 1];
+    const theme = active?.theme ?? null;
+    const source = active?.source ?? null;
+    if (
+      last &&
+      last.theme === theme &&
+      last.source === source &&
+      last.eventName === active?.eventName
+    ) {
+      last.to = iso;
+    } else {
+      segments.push({
+        from: iso,
+        to: iso,
+        theme,
+        source,
+        ...(active?.eventName && { eventName: active.eventName }),
+      });
+    }
+  }
+  return segments;
+}
+
+function summary(c: ConfigLike) {
+  return {
+    id: c.id,
+    name: c.name,
+    type: c.type,
+    libraryName: c.libraryName,
+    randomTheme: c.randomTheme ?? '',
+    program: c.program ?? {},
+  };
+}
+
+function applyUpdate(
+  id: string,
+  body: Record<string, unknown>
+): ReturnType<typeof summary> {
+  const settings = getSettings();
+  const configs = settings.plex.collectionConfigs as unknown as ConfigLike[];
+  const index = configs.findIndex((c) => c.id === id);
+  if (index === -1)
+    throw new ProgramValidationError(`Unknown collection ${id}`);
+  if (!isProgrammable(configs[index])) {
+    throw new ProgramValidationError(
+      `${configs[index].name} is not a random Letterboxd or MDBList collection`
+    );
+  }
+  const updated: ConfigLike = { ...configs[index] };
+  if (body.randomTheme !== undefined) {
+    updated.randomTheme = String(body.randomTheme ?? '').trim();
+  }
+  if (body.program !== undefined) {
+    updated.program = validateProgram(body.program) ?? {};
+  }
+  configs[index] = updated;
+  return summary(updated);
+}
+
+const programRoutes = Router();
+
+programRoutes.get('/', (req, res) => {
+  const days = Math.min(730, Math.max(1, Number(req.query.days) || 365));
+  const now = new Date();
+  const from = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const configs = getSettings().plex
+    .collectionConfigs as unknown as ConfigLike[];
+  return res.json({
+    from: new Date(from).toISOString().slice(0, 10),
+    days,
+    collections: configs.filter(isProgrammable).map((c) => ({
+      ...summary(c),
+      timeline: timeline(c, from, days),
+    })),
+  });
+});
+
+programRoutes.put('/', (req, res) => {
+  const list = (req.body as { collections?: unknown })?.collections;
+  if (!Array.isArray(list)) {
+    return res.status(400).json({ message: 'collections must be an array' });
+  }
+  try {
+    // Validate everything before saving anything
+    const settings = getSettings();
+    const before = JSON.stringify(settings.plex.collectionConfigs);
+    try {
+      const results = list.map((entry) => {
+        const e = (entry ?? {}) as Record<string, unknown>;
+        return applyUpdate(String(e.id ?? ''), e);
+      });
+      settings.save();
+      return res.json({ collections: results });
+    } catch (error) {
+      settings.plex.collectionConfigs = JSON.parse(before);
+      throw error;
+    }
+  } catch (error) {
+    if (error instanceof ProgramValidationError) {
+      return res.status(400).json({ message: error.message });
+    }
+    throw error;
+  }
+});
+
+programRoutes.get('/:id', (req, res) => {
+  const configs = getSettings().plex
+    .collectionConfigs as unknown as ConfigLike[];
+  const config = configs.find((c) => c.id === req.params.id);
+  if (!config || !isProgrammable(config)) {
+    return res.status(404).json({ message: 'Collection not found' });
+  }
+  return res.json(summary(config));
+});
+
+programRoutes.put('/:id', (req, res) => {
+  try {
+    const result = applyUpdate(
+      req.params.id,
+      (req.body ?? {}) as Record<string, unknown>
+    );
+    getSettings().save();
+    return res.json(result);
+  } catch (error) {
+    if (error instanceof ProgramValidationError) {
+      return res.status(400).json({ message: error.message });
+    }
+    throw error;
+  }
+});
+
+export default programRoutes;

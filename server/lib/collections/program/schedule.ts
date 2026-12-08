@@ -1,0 +1,186 @@
+/**
+ * Program schedule for random collections: which theme is on today.
+ *
+ * Priority: an event that covers today > the theme rotation > the
+ * collection's own theme > none (plain random pool).
+ *
+ * Day specs (case-insensitive), each with an optional +N / -N day offset:
+ *   "24-12"          day-month, every year
+ *   "easter"         Easter Sunday (western)
+ *   "good-friday", "ascension", "pentecost"   derived from Easter
+ *   "advent1"        first Sunday of Advent
+ *   "thanksgiving"   US Thanksgiving (4th Thursday of November)
+ * Examples: "easter-2", "24-12-3", "advent1+7"
+ */
+
+export interface ProgramEvent {
+  name: string;
+  start: string;
+  end: string;
+  theme: string;
+}
+
+export interface ProgramRotation {
+  themes: string[];
+  everyDays: number;
+  /** ISO date the rotation counts from (defaults to 2026-01-05, a Monday) */
+  anchor?: string;
+}
+
+export interface CollectionProgram {
+  rotation?: ProgramRotation;
+  events?: ProgramEvent[];
+}
+
+export interface ActiveTheme {
+  theme: string;
+  source: 'event' | 'rotation' | 'default';
+  eventName?: string;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_ANCHOR = '2026-01-05';
+
+/** Dates are handled as UTC midnights of the local calendar day */
+function utcDay(y: number, m: number, d: number): number {
+  return Date.UTC(y, m - 1, d);
+}
+
+export function localDay(date: Date): number {
+  return utcDay(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+
+/** Western Easter Sunday (anonymous Gregorian algorithm) */
+export function easterSunday(year: number): number {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return utcDay(year, month, day);
+}
+
+function nthWeekday(year: number, month: number, weekday: number, n: number) {
+  const first = new Date(utcDay(year, month, 1)).getUTCDay();
+  const day = 1 + ((weekday - first + 7) % 7) + (n - 1) * 7;
+  return utcDay(year, month, day);
+}
+
+const NAMED: Record<string, (year: number) => number> = {
+  easter: easterSunday,
+  'good-friday': (y) => easterSunday(y) - 2 * DAY_MS,
+  ascension: (y) => easterSunday(y) + 39 * DAY_MS,
+  pentecost: (y) => easterSunday(y) + 49 * DAY_MS,
+  advent1: (y) => {
+    // Sunday between 27 Nov and 3 Dec
+    const christmas = new Date(utcDay(y, 12, 25)).getUTCDay();
+    return (
+      utcDay(y, 12, 25) - ((christmas === 0 ? 7 : christmas) + 21) * DAY_MS
+    );
+  },
+  thanksgiving: (y) => nthWeekday(y, 11, 4, 4),
+};
+
+/** Resolve a day spec for a year; null if the spec is invalid */
+export function resolveDaySpec(spec: string, year: number): number | null {
+  const s = spec.trim().toLowerCase().replace(/\s+/g, '');
+  const dm = s.match(/^(\d{1,2})[-.](\d{1,2})([+-]\d+)?$/);
+  if (dm) {
+    const d = Number(dm[1]);
+    const m = Number(dm[2]);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return utcDay(year, m, d) + Number(dm[3] ?? 0) * DAY_MS;
+  }
+  const named = s.match(/^([a-z]+(?:-[a-z]+)*[0-9]?)([+-]\d+)?$/);
+  if (named && NAMED[named[1]]) {
+    return NAMED[named[1]](year) + Number(named[2] ?? 0) * DAY_MS;
+  }
+  return null;
+}
+
+export function isValidDaySpec(spec: string): boolean {
+  return resolveDaySpec(spec, 2026) !== null;
+}
+
+/** Does the event cover the given day? Handles ranges across New Year. */
+export function eventCovers(event: ProgramEvent, day: number): boolean {
+  const year = new Date(day).getUTCFullYear();
+  for (const y of [year - 1, year]) {
+    const start = resolveDaySpec(event.start, y);
+    let end = resolveDaySpec(event.end || event.start, y);
+    if (start === null || end === null) return false;
+    if (end < start) {
+      end = resolveDaySpec(event.end || event.start, y + 1);
+      if (end === null) return false;
+    }
+    if (day >= start && day <= end) return true;
+  }
+  return false;
+}
+
+export function rotationThemeIndex(
+  rotation: ProgramRotation,
+  day: number
+): number {
+  const anchor = Date.parse(rotation.anchor || DEFAULT_ANCHOR);
+  const anchorDay = isNaN(anchor) ? Date.parse(DEFAULT_ANCHOR) : anchor;
+  const every = Math.max(1, Math.floor(rotation.everyDays || 7));
+  const period = Math.floor((day - anchorDay) / (every * DAY_MS));
+  const n = rotation.themes.length;
+  return ((period % n) + n) % n;
+}
+
+export function resolveActiveTheme(
+  program: CollectionProgram | undefined,
+  defaultTheme: string | undefined,
+  now: Date = new Date()
+): ActiveTheme | null {
+  const day = localDay(now);
+  for (const event of program?.events ?? []) {
+    if (event.theme?.trim() && eventCovers(event, day)) {
+      return {
+        theme: event.theme.trim(),
+        source: 'event',
+        eventName: event.name,
+      };
+    }
+  }
+  const themes = (program?.rotation?.themes ?? []).filter((t) => t?.trim());
+  if (program?.rotation && themes.length > 0) {
+    const i = rotationThemeIndex({ ...program.rotation, themes }, day);
+    return { theme: themes[i].trim(), source: 'rotation' };
+  }
+  if (defaultTheme?.trim()) {
+    return { theme: defaultTheme.trim(), source: 'default' };
+  }
+  return null;
+}
+
+/** "Cozy, christmas movies" -> ["cozy", "christmas-movies"] (Letterboxd tag slugs) */
+export function themeTags(theme: string): string[] {
+  return Array.from(
+    new Set(
+      theme
+        .split(/[,;|]/)
+        .map((t) =>
+          t
+            .trim()
+            .toLowerCase()
+            .normalize('NFKD')
+            .replace(/[̀-ͯ]/g, '')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+        )
+        .filter(Boolean)
+    )
+  );
+}

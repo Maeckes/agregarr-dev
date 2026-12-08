@@ -216,6 +216,8 @@ export interface CollectionFormConfig {
   readonly customTVTemplate?: string; // Custom template for TV collections when mediaType is 'both'
   readonly dynamicTitlePrefix?: string; // Text to prepend to dynamic titles (DYNAMIC_RANDOM_TITLE / DYNAMIC_CYCLE_TITLE)
   readonly randomListCooldownDays?: number; // Random lists: days before the same list may be picked again (default 90)
+  readonly randomTheme?: string;
+  readonly program?: CollectionProgramConfig;
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;
@@ -265,6 +267,7 @@ export interface CollectionFormConfig {
     | number[]
     | Record<string, string>
     | TmdbAdvancedFilters
+    | CollectionProgramConfig
     | null
     | {
         usersHome: boolean;
@@ -546,6 +549,8 @@ export interface CollectionConfigCreateRequest {
   readonly customTVTemplate?: string;
   readonly dynamicTitlePrefix?: string;
   readonly randomListCooldownDays?: number;
+  readonly randomTheme?: string;
+  readonly program?: CollectionProgramConfig;
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;
@@ -751,6 +756,8 @@ export const toCollectionCreateRequest = (
     customTVTemplate: config.customTVTemplate,
     dynamicTitlePrefix: config.dynamicTitlePrefix,
     randomListCooldownDays: config.randomListCooldownDays,
+    randomTheme: config.randomTheme,
+    program: config.program,
     visibilityConfig: config.visibilityConfig,
     // Explicitly exclude isActive - backend computes this
     maxItems: config.maxItems,
@@ -1377,4 +1384,10 @@ export interface MultiSourceCollectionConfigCreateRequest
   readonly sources?: readonly CollectionSourceConfig[];
   readonly combineMode?: MultiSourceCombineMode;
   readonly customSyncSchedule?: CustomSyncSchedule;
+}
+
+/** Theme schedule of a random collection (see server/lib/collections/program) */
+export interface CollectionProgramConfig {
+  rotation?: { themes: string[]; everyDays: number; anchor?: string };
+  events?: { name: string; start: string; end: string; theme: string }[];
 }

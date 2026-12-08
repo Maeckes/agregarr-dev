@@ -1,3 +1,4 @@
+import ProgramSection from '@app/components/Collections/FormSections/ProgramSection';
 import { useTemplatePreview } from '@app/hooks/useTemplatePreview';
 import type {
   CollectionFormConfig,
@@ -244,6 +245,16 @@ const TemplateSection = ({
               A list this collection showed won&apos;t come back sooner.
             </div>
           </div>
+        )}
+
+      {/* Themes and program (Letterboxd and MDBList random lists) */}
+      {values.subtype === 'random' &&
+        ['letterboxd', 'mdblist'].includes(values.type ?? '') && (
+          <ProgramSection
+            values={values}
+            setFieldValue={setFieldValue}
+            handleChange={handleChange}
+          />
         )}
 
       {/* Custom template input */}

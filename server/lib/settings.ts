@@ -1,6 +1,7 @@
 import type { CollectionSuffixMode } from '@server/constants/sortTitle';
 import { getRepository } from '@server/datasource';
 import { OverlayLibraryConfig } from '@server/entity/OverlayLibraryConfig';
+import type { CollectionProgram } from '@server/lib/collections/program/schedule';
 import { defaultHubConfigService } from '@server/lib/collections/services/DefaultHubConfigService';
 import { preExistingCollectionConfigService } from '@server/lib/collections/services/PreExistingCollectionConfigService';
 import type { RotationGroup } from '@server/lib/rotation/types';
@@ -103,6 +104,8 @@ export interface CollectionConfig {
   readonly customTVTemplate?: string; // Custom template for TV collections when mediaType is 'both'
   readonly dynamicTitlePrefix?: string; // Text to prepend to dynamic titles (DYNAMIC_RANDOM_TITLE / DYNAMIC_CYCLE_TITLE)
   readonly randomListCooldownDays?: number; // Random lists: days before the same list may be picked again (default 90)
+  readonly randomTheme?: string; // Random lists: theme tags, e.g. "cozy, christmas"
+  readonly program?: CollectionProgram; // Random lists: theme rotation and dated events
   readonly randomListHistory?: readonly { url: string; usedAt: string }[]; // Random lists: picks with ISO timestamps (managed by server)
   readonly visibilityConfig: {
     usersHome: boolean;

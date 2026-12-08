@@ -305,7 +305,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
    */
   public static async getRandomUrls(
     sourceType: RandomListSource,
-    targetMediaType?: 'movie' | 'tv'
+    targetMediaType?: 'movie' | 'tv',
+    theme?: string
   ): Promise<string[]> {
     const config = this.readConfig(sourceType);
     const filter = (urls: string[]) =>
@@ -322,7 +323,25 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       return userUrls;
     }
 
-    // Priority 2: Dynamically discover lists
+    // Priority 2: lists matching the collection's active theme
+    if (theme?.trim()) {
+      const themed = filter(
+        await this.getThemedUrls(sourceType, theme, targetMediaType)
+      );
+      if (themed.length > 0) {
+        logger.info(
+          `Using ${themed.length} ${sourceType} lists for theme "${theme}"`,
+          { label: 'RandomListManager', sourceType, theme }
+        );
+        return themed;
+      }
+      logger.warn(
+        `No ${sourceType} lists found for theme "${theme}", using the general pool`,
+        { label: 'RandomListManager', sourceType, theme }
+      );
+    }
+
+    // Priority 3: Dynamically discover lists
     const discoveredUrls = filter(
       await this.getDiscoveredUrls(sourceType, targetMediaType)
     );
@@ -388,7 +407,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     maxItems: number,
     targetMediaType?: 'movie' | 'tv',
     libraryCache?: LibraryItemsCache,
-    configId?: string
+    configId?: string,
+    theme?: string
   ): Promise<{ url: string; title: string } | null> {
     // Re-draw when the title shows a chart (trending, popular, ...) or a
     // language other than English/German. A skipped list stays claimed for
@@ -401,7 +421,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         maxItems,
         targetMediaType,
         libraryCache,
-        configId
+        configId,
+        theme
       );
       if (!result) {
         return fallback;
@@ -832,9 +853,10 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     maxItems: number,
     targetMediaType?: 'movie' | 'tv',
     libraryCache?: LibraryItemsCache,
-    configId?: string
+    configId?: string,
+    theme?: string
   ): Promise<string | null> {
-    const urls = await this.getRandomUrls(sourceType, targetMediaType);
+    const urls = await this.getRandomUrls(sourceType, targetMediaType, theme);
     const userConfig = this.readConfig(sourceType);
     const hasUserUrls =
       userConfig.enabled &&
@@ -2315,6 +2337,203 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         error: error instanceof Error ? error.message : String(error),
       });
       return false;
+    }
+  }
+
+  // Themed pools: Letterboxd tag pages (movies), MDBList search (both)
+  private static readonly THEME_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
+  private static readonly LETTERBOXD_TAG_PAGES = 3;
+  // Diaries, yearly logs and rankings carry tags but are not themed picks
+  private static readonly THEME_JUNK_SLUG =
+    /(^|-)(diary|log|logged|watched|ranked|ranking|rankings|rewatch(es)?|challenge|tier-list)(-|$)|(^|-)(19|20)\d\d(-|$)/;
+  private static themeGrowth = new Map<string, Promise<string[]>>();
+
+  private static themeCachePath(sourceType: string): string | null {
+    return this.configDir
+      ? path.join(this.configDir, `${sourceType}-themes.json`)
+      : null;
+  }
+
+  private static readThemeCache(
+    sourceType: string
+  ): Record<string, { at: number; urls: string[] }> {
+    const file = this.themeCachePath(sourceType);
+    if (!file || !fs.existsSync(file)) return {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private static writeThemeCache(
+    sourceType: string,
+    cache: Record<string, { at: number; urls: string[] }>
+  ): void {
+    const file = this.themeCachePath(sourceType);
+    if (!file) return;
+    try {
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(cache));
+      fs.renameSync(tmp, file);
+    } catch (error) {
+      logger.warn(`Failed to persist ${sourceType} theme cache`, {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Lists for a theme ("cozy, christmas"): the union over its tags, each tag
+   * cached for a week. Movies come from Letterboxd tag pages, shows (and
+   * movies) from MDBList search.
+   */
+  private static async getThemedUrls(
+    sourceType: RandomListSource,
+    theme: string,
+    targetMediaType?: 'movie' | 'tv'
+  ): Promise<string[]> {
+    if (sourceType !== 'letterboxd' && sourceType !== 'mdblist') return [];
+    if (sourceType === 'letterboxd' && targetMediaType === 'tv') return [];
+    const { themeTags } = await import(
+      '@server/lib/collections/program/schedule'
+    );
+    const tags = themeTags(theme);
+    const urls = new Set<string>();
+    for (const tag of tags) {
+      for (const url of await this.getThemeTagUrls(sourceType, tag)) {
+        urls.add(url);
+      }
+    }
+    let result = Array.from(urls);
+    if (sourceType === 'mdblist') {
+      const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
+      const known = new Map(
+        this.readMdblistPool().lists.map((l) => [normalizeListUrl(l.url), l])
+      );
+      result = result.filter((url) => {
+        const entry = known.get(normalizeListUrl(url));
+        return !!entry && (!targetMediaType || entry.mediatype === wanted);
+      });
+    }
+    return result;
+  }
+
+  private static async getThemeTagUrls(
+    sourceType: 'letterboxd' | 'mdblist',
+    tag: string
+  ): Promise<string[]> {
+    const cached = this.readThemeCache(sourceType)[tag];
+    if (cached && Date.now() - cached.at < this.THEME_TTL) return cached.urls;
+
+    const key = `${sourceType}:${tag}`;
+    let pending = this.themeGrowth.get(key);
+    if (!pending) {
+      pending = (async () => {
+        const urls =
+          sourceType === 'letterboxd'
+            ? await this.fetchLetterboxdTagLists(tag)
+            : await this.fetchMdblistThemeLists(tag);
+        if (urls.length > 0 || !cached) {
+          const cache = this.readThemeCache(sourceType);
+          cache[tag] = { at: Date.now(), urls };
+          this.writeThemeCache(sourceType, cache);
+        }
+        logger.info(`Theme "${tag}": ${urls.length} ${sourceType} lists`, {
+          label: 'RandomListManager',
+          sourceType,
+          tag,
+        });
+        return urls.length > 0 ? urls : cached?.urls ?? [];
+      })().finally(() => this.themeGrowth.delete(key));
+      this.themeGrowth.set(key, pending);
+    }
+    return pending;
+  }
+
+  private static async fetchLetterboxdTagLists(tag: string): Promise<string[]> {
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const usePlainHttp = getSettings().main.letterboxdUsePlainHttp ?? true;
+      const { CloudflareSolver } = await import(
+        '@server/lib/collections/utils/CloudflareSolver'
+      );
+      const solverAvailable =
+        !usePlainHttp ||
+        (typeof CloudflareSolver.hasSolvers === 'function' &&
+          CloudflareSolver.hasSolvers());
+      const base = `https://letterboxd.com/tag/${encodeURIComponent(
+        tag
+      )}/lists/by/popular/`;
+      const pages = solverAvailable
+        ? Array.from({ length: this.LETTERBOXD_TAG_PAGES }, (_, i) =>
+            i === 0 ? base : `${base}page/${i + 1}/`
+          )
+        : [base];
+
+      const htmls: string[] = [];
+      if (solverAvailable) {
+        const map = await CloudflareSolver.fetchPagesBatch(pages, 3);
+        for (const [, html] of map) htmls.push(html);
+      } else {
+        const { LetterboxdHttpClient } = await import(
+          '@server/lib/collections/utils/LetterboxdHttpClient'
+        );
+        htmls.push(await LetterboxdHttpClient.fetchPage(base));
+      }
+
+      const urls = new Set<string>();
+      for (const html of htmls) {
+        const regex = /href="(\/[^/]+\/list\/([^/]+)\/)"[^>]*>/g;
+        let match;
+        while ((match = regex.exec(html)) !== null) {
+          const slug = match[2];
+          if (this.THEME_JUNK_SLUG.test(slug)) continue;
+          const words = slug.replace(/-/g, ' ');
+          if (!isAllowedListTitle(words) || isChartListTitle(words)) continue;
+          urls.add(`https://letterboxd.com${match[1]}`);
+        }
+      }
+      return Array.from(urls);
+    } catch (error) {
+      logger.warn(`Failed to fetch Letterboxd lists for tag "${tag}"`, {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    }
+  }
+
+  private static async fetchMdblistThemeLists(tag: string): Promise<string[]> {
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const apiKey = getSettings().mdblist?.apiKey;
+      if (!apiKey) return [];
+      const { default: MDBListAPI } = await import('@server/api/mdblist');
+      const found = await new MDBListAPI(apiKey).searchLists(
+        tag.replace(/-/g, ' ')
+      );
+      const entries = (Array.isArray(found) ? found : [])
+        .map((s) => this.toMdblistPoolEntry(s))
+        .filter((e): e is MdblistPoolEntry => e !== null);
+
+      // Keep them in the general pool too, for titles and later random picks
+      const pool = this.readMdblistPool();
+      const byUrl = new Map(
+        pool.lists.map((l) => [normalizeListUrl(l.url), l])
+      );
+      for (const e of entries) byUrl.set(normalizeListUrl(e.url), e);
+      this.writeMdblistPool({ ...pool, lists: Array.from(byUrl.values()) });
+
+      return entries.map((e) => e.url);
+    } catch (error) {
+      logger.warn(`Failed to search MDBList lists for "${tag}"`, {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
     }
   }
 

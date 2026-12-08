@@ -23,6 +23,7 @@ import type {
   PlexLookupResult,
 } from '@server/lib/collections/core/types';
 import { CollectionSyncErrorType } from '@server/lib/collections/core/types';
+import { resolveActiveTheme } from '@server/lib/collections/program/schedule';
 import tmdbResolutionCacheService, {
   TmdbResolutionCacheService,
   type ResolutionToStore,
@@ -103,7 +104,8 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
           9999,
           mediaType,
           libraryCache,
-          config.id
+          config.id,
+          resolveActiveTheme(config.program, config.randomTheme)?.theme
         );
         if (!randomResult) {
           throw this.createSyncError(

@@ -1,0 +1,125 @@
+import axios from 'axios';
+import express from 'express';
+import type { Server } from 'http';
+import type { AddressInfo } from 'net';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+const state = vi.hoisted(() => ({
+  configs: [] as Record<string, unknown>[],
+  saves: 0,
+}));
+
+vi.mock('@server/lib/settings', () => ({
+  getSettings: () => ({
+    plex: {
+      get collectionConfigs() {
+        return state.configs;
+      },
+      set collectionConfigs(v: Record<string, unknown>[]) {
+        state.configs = v;
+      },
+    },
+    save: () => {
+      state.saves++;
+    },
+  }),
+}));
+
+import programRoutes from './program';
+
+let server: Server;
+let base: string;
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/program', programRoutes);
+  server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/program`;
+});
+afterAll(() => server.close());
+
+beforeEach(() => {
+  state.saves = 0;
+  state.configs = [
+    { id: 'a', name: 'Movie night', type: 'letterboxd', subtype: 'random' },
+    {
+      id: 'b',
+      name: 'Shows',
+      type: 'mdblist',
+      subtype: 'random',
+      randomTheme: 'crime',
+    },
+    { id: 'c', name: 'Fixed', type: 'letterboxd', subtype: 'custom' },
+  ];
+});
+
+const http = axios.create({ validateStatus: () => true });
+
+describe('program API', () => {
+  it('lists only random Letterboxd/MDBList collections with a timeline', async () => {
+    const res = await http.get(`${base}?days=10`);
+    expect(res.status).toBe(200);
+    expect(res.data.collections.map((c: { id: string }) => c.id)).toEqual([
+      'a',
+      'b',
+    ]);
+    const shows = res.data.collections[1];
+    expect(shows.timeline).toHaveLength(1);
+    expect(shows.timeline[0]).toMatchObject({
+      theme: 'crime',
+      source: 'default',
+    });
+  });
+
+  it('saves a valid program', async () => {
+    const res = await http.put(`${base}/a`, {
+      randomTheme: 'cozy',
+      program: {
+        rotation: { themes: ['drama', ' ', 'thriller'], everyDays: 7 },
+        events: [
+          { name: 'Xmas', start: 'advent1', end: '26-12', theme: 'christmas' },
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(state.saves).toBe(1);
+    expect(state.configs[0]).toMatchObject({
+      randomTheme: 'cozy',
+      program: { rotation: { themes: ['drama', 'thriller'], everyDays: 7 } },
+    });
+  });
+
+  it('rejects bad days and non-random collections without saving', async () => {
+    const bad = await http.put(`${base}/a`, {
+      program: {
+        events: [{ name: 'X', start: 'someday', end: '01-01', theme: 'x' }],
+      },
+    });
+    expect(bad.status).toBe(400);
+    const fixed = await http.put(`${base}/c`, { randomTheme: 'x' });
+    expect(fixed.status).toBe(400);
+    expect(state.saves).toBe(0);
+  });
+
+  it('bulk update is all or nothing', async () => {
+    const res = await http.put(base, {
+      collections: [
+        { id: 'a', randomTheme: 'noir' },
+        { id: 'c', randomTheme: 'x' },
+      ],
+    });
+    expect(res.status).toBe(400);
+    expect(state.configs[0].randomTheme).toBeUndefined();
+    expect(state.saves).toBe(0);
+  });
+});
