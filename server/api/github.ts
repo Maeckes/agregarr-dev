@@ -2,6 +2,13 @@ import cacheManager from '@server/lib/cache';
 import logger from '@server/logger';
 import ExternalAPI from './externalapi';
 
+// The update check compares the running build against this repository and
+// branch. This fork builds from Maeckes/agregarr-dev@main; override with
+// AGREGARR_UPDATE_REPO / AGREGARR_UPDATE_BRANCH.
+export const UPDATE_REPO =
+  process.env.AGREGARR_UPDATE_REPO || 'Maeckes/agregarr-dev';
+export const UPDATE_BRANCH = process.env.AGREGARR_UPDATE_BRANCH || 'main';
+
 interface GitHubRelease {
   url: string;
   assets_url: string;
@@ -83,7 +90,7 @@ class GithubAPI extends ExternalAPI {
   } = {}): Promise<GitHubRelease[]> {
     try {
       const data = await this.get<GitHubRelease[]>(
-        '/repos/bitr8/agregarr-dev/releases',
+        `/repos/${UPDATE_REPO}/releases`,
         {
           params: {
             per_page: take,
@@ -103,18 +110,19 @@ class GithubAPI extends ExternalAPI {
 
   public async getAgregarrCommits({
     take = 20,
-    branch = 'develop',
+    branch = UPDATE_BRANCH,
   }: {
     take?: number;
     branch?: string;
   } = {}): Promise<GithubCommit[]> {
     try {
       const data = await this.get<GithubCommit[]>(
-        '/repos/bitr8/agregarr-dev/commits',
+        `/repos/${UPDATE_REPO}/commits`,
         {
           params: {
             per_page: take,
-            branch,
+            // GitHub's list-commits endpoint selects the branch via `sha`
+            sha: branch,
           },
         }
       );

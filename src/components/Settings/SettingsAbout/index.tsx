@@ -155,8 +155,8 @@ const SettingsAbout = () => {
                 <a
                   href={
                     data.version.startsWith('develop-')
-                      ? `https://github.com/bitr8/agregarr-dev/compare/${status.commitTag}...develop`
-                      : 'https://github.com/bitr8/agregarr-dev/commits/develop'
+                      ? `https://github.com/Maeckes/agregarr-dev/compare/${status.commitTag}...main`
+                      : 'https://github.com/Maeckes/agregarr-dev/commits/main'
                   }
                   target="_blank"
                   rel="noopener noreferrer"
@@ -170,7 +170,7 @@ const SettingsAbout = () => {
                 </a>
               ) : (
                 <a
-                  href="https://github.com/bitr8/agregarr-dev/commits/develop"
+                  href="https://github.com/Maeckes/agregarr-dev/commits/main"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
