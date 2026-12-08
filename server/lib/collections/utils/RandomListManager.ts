@@ -35,6 +35,10 @@ interface LetterboxdPool {
   urls: string[];
   pages: Record<string, number>; // page number -> last scraped (ms)
   lastGrownAt: number;
+  // Lists on the popular root when the pool was first built. Before the pool
+  // existed these were the only random lists, so they have been shown many
+  // times already: treat them as used, from `since`, for the cooldown.
+  legacy?: { urls: string[]; since: number };
 }
 
 /**
@@ -624,7 +628,10 @@ https://letterboxd.com/dave/list/imdb-top-250/
    * - `lastUsed`: when this collection last used each list (for LRU fallback)
    * All sets hold normalized URLs (see normalizeListUrl).
    */
-  private static async getRandomListUsage(configId?: string): Promise<{
+  private static async getRandomListUsage(
+    configId?: string,
+    sourceType?: 'trakt' | 'tmdb' | 'imdb' | 'letterboxd'
+  ): Promise<{
     inUse: Set<string>;
     coolingDown: Set<string>;
     lastUsed: Map<string, number>;
@@ -660,18 +667,31 @@ https://letterboxd.com/dave/list/imdb-top-250/
         scan(c);
       });
 
+      const ownCfg = (own?.config ?? {}) as {
+        lastRandomUrl?: string;
+        randomListCooldownDays?: number;
+        randomListHistory?: { url: string; usedAt: string }[];
+      };
+      const cooldownDays =
+        typeof ownCfg.randomListCooldownDays === 'number' &&
+        ownCfg.randomListCooldownDays >= 0
+          ? ownCfg.randomListCooldownDays
+          : this.DEFAULT_RANDOM_LIST_COOLDOWN_DAYS;
+      const cutoff = Date.now() - cooldownDays * 24 * 60 * 60 * 1000;
+
+      if (sourceType === 'letterboxd') {
+        const legacy = this.readLetterboxdPool().legacy;
+        if (legacy && legacy.since >= cutoff) {
+          for (const url of legacy.urls) {
+            const key = normalizeListUrl(url);
+            coolingDown.add(key);
+            if (!lastUsed.has(key)) lastUsed.set(key, legacy.since);
+          }
+        }
+      }
+
       if (own) {
-        const cfg = own.config as {
-          lastRandomUrl?: string;
-          randomListCooldownDays?: number;
-          randomListHistory?: { url: string; usedAt: string }[];
-        };
-        const cooldownDays =
-          typeof cfg.randomListCooldownDays === 'number' &&
-          cfg.randomListCooldownDays >= 0
-            ? cfg.randomListCooldownDays
-            : this.DEFAULT_RANDOM_LIST_COOLDOWN_DAYS;
-        const cutoff = Date.now() - cooldownDays * 24 * 60 * 60 * 1000;
+        const cfg = ownCfg;
         for (const entry of cfg.randomListHistory ?? []) {
           const t = Date.parse(entry.usedAt);
           if (!entry.url || isNaN(t)) continue;
@@ -776,7 +796,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
 
     // Lists other collections show, and lists this one used within its
     // cooldown, are avoided whenever a fresh list is available
-    const usage = await this.getRandomListUsage(configId);
+    const usage = await this.getRandomListUsage(configId, sourceType);
 
     // If no media type validation needed, pick from unclaimed URLs
     if (!targetMediaType) {
@@ -1769,6 +1789,12 @@ https://letterboxd.com/dave/list/imdb-top-250/
           parsed.pages && typeof parsed.pages === 'object' ? parsed.pages : {},
         lastGrownAt:
           typeof parsed.lastGrownAt === 'number' ? parsed.lastGrownAt : 0,
+        legacy:
+          parsed.legacy &&
+          Array.isArray(parsed.legacy.urls) &&
+          typeof parsed.legacy.since === 'number'
+            ? parsed.legacy
+            : undefined,
       };
     } catch (error) {
       logger.warn('Failed to read Letterboxd pool, starting fresh', {
@@ -1827,6 +1853,7 @@ https://letterboxd.com/dave/list/imdb-top-250/
     const now = Date.now();
     if (
       pool.urls.length > 0 &&
+      pool.legacy &&
       now - pool.lastGrownAt < this.LETTERBOXD_POOL_GROW_INTERVAL
     ) {
       return pool.urls;
@@ -1834,6 +1861,17 @@ https://letterboxd.com/dave/list/imdb-top-250/
 
     if (!this.letterboxdPoolGrowth) {
       this.letterboxdPoolGrowth = (async () => {
+        let legacy = pool.legacy;
+        if (!legacy) {
+          const rootUrls = await this.discoverLetterboxdLists([1]);
+          if (rootUrls.length > 0) {
+            legacy = { urls: rootUrls, since: now };
+            logger.info(
+              `Marked ${rootUrls.length} Letterboxd lists from the old random pool as recently used`,
+              { label: 'RandomListManager' }
+            );
+          }
+        }
         const pages = this.pickLetterboxdPages(pool, now);
         const discovered =
           pages.length > 0 ? await this.discoverLetterboxdLists(pages) : [];
@@ -1849,13 +1887,14 @@ https://letterboxd.com/dave/list/imdb-top-250/
           urls,
           pages: { ...pool.pages },
           lastGrownAt: now,
+          legacy,
         };
         if (discovered.length > 0) {
           for (const p of pages) updated.pages[String(p)] = now;
         }
         // On failure keep lastGrownAt unchanged unless we have a pool to
         // serve, so an empty pool retries on the next sync
-        if (discovered.length > 0 || pool.urls.length > 0) {
+        if (discovered.length > 0 || pool.urls.length > 0 || legacy) {
           this.writeLetterboxdPool(updated);
         }
 

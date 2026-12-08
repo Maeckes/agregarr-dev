@@ -156,6 +156,13 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
       let currentPage = 1;
       let totalFetched = 0;
       const maxPages = 15; // Safety limit (1001 movies ÷ 100 per page ≈ 11 pages)
+      // Random lists only need enough films to fill the collection: each page
+      // costs ~20s through a solver, so stop once there is a comfortable
+      // surplus (library matches are a subset of the list).
+      const randomItemTarget =
+        config.subtype === 'random'
+          ? Math.max(300, (config.maxItems > 0 ? config.maxItems : 0) * 3)
+          : Infinity;
 
       while (totalFetched < 9999 && currentPage <= maxPages) {
         // Ensure URL ends with / for proper pagination
@@ -231,6 +238,18 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         );
 
         currentPage++;
+
+        if (totalFetched >= randomItemTarget) {
+          logger.info(
+            `Random list: ${totalFetched} items fetched, enough to fill the collection`,
+            {
+              label: 'Letterboxd Collections',
+              configName: config.name,
+              pagesFetched: currentPage - 1,
+            }
+          );
+          break;
+        }
 
         // Small delay between pages to be respectful
         if (currentPage <= maxPages && totalFetched < 9999) {
