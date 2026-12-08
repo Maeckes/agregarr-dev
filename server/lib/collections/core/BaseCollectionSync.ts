@@ -10,6 +10,7 @@ import { CollectionMetadata } from '@server/entity/CollectionMetadata';
 import { PosterTemplate } from '@server/entity/PosterTemplate';
 import cacheManager from '@server/lib/cache';
 import { clearRemovedCustomArtwork } from '@server/lib/collections/plex/customArtworkCleanup';
+import { isProgramOffAir } from '@server/lib/collections/program/schedule';
 import type { ServiceUserManager } from '@server/lib/collections/services/ServiceUserManager';
 import { serviceUserManager } from '@server/lib/collections/services/ServiceUserManager';
 import type { TemplateEngine } from '@server/lib/collections/utils/TemplateEngine';
@@ -253,8 +254,16 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
         try {
           // Check time restrictions and determine effective visibility
           const timeRestrictionResult = this.evaluateTimeRestriction(config);
+          // A random collection whose program only has events exists in Plex
+          // only while one of its events runs
+          const programOffAir = isProgramOffAir(config);
+          if (programOffAir) {
+            timeRestrictionResult.isActive = false;
+            timeRestrictionResult.reason = 'no_match';
+          }
           const removeFromPlexWhenInactive =
-            config.timeRestriction?.removeFromPlexWhenInactive ?? false;
+            programOffAir ||
+            (config.timeRestriction?.removeFromPlexWhenInactive ?? false);
 
           // Update isActive status in the config if it has changed
           if (config.isActive !== timeRestrictionResult.isActive) {
@@ -330,6 +339,10 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
           );
           plexClient.recordCollectionProcessingTime(
             Date.now() - configPhaseStart
+          );
+          this.applyPendingConfigName(
+            config.id,
+            result.created + result.updated > 0
           );
 
           created += result.created;
@@ -3021,6 +3034,22 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
   /**
    * Update specific fields of a collection config
    */
+  // Dynamic titles of random lists, applied to the config only once the
+  // collection made it to Plex, so Agregarr never shows a name Plex lacks
+  private pendingConfigNames = new Map<string, string>();
+
+  protected deferConfigName(configId: string, name: string): void {
+    this.pendingConfigNames.set(configId, name);
+  }
+
+  private applyPendingConfigName(configId: string, succeeded: boolean): void {
+    const name = this.pendingConfigNames.get(configId);
+    this.pendingConfigNames.delete(configId);
+    if (name !== undefined && succeeded) {
+      this.updateCollectionConfigField(configId, { name });
+    }
+  }
+
   protected updateCollectionConfigField(
     configId: string,
     updateConfig: Partial<CollectionConfig>

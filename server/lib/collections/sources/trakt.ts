@@ -477,7 +477,7 @@ export class TraktCollectionSync extends BaseCollectionSync<'trakt'> {
             this.dynamicRandomTitle = listTitle;
             const prefix = config.dynamicTitlePrefix || '';
             const prefixedName = prefix ? `${prefix} ${listTitle}` : listTitle;
-            this.updateCollectionConfigField(config.id, { name: prefixedName });
+            this.deferConfigName(config.id, prefixedName);
           }
 
           logger.info(`Using random Trakt list: ${randomUrl}`, {

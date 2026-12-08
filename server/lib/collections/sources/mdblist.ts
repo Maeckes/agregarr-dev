@@ -238,11 +238,10 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
         if (config.template === 'DYNAMIC_RANDOM_TITLE') {
           this.dynamicRandomTitle = randomResult.title;
           const prefix = config.dynamicTitlePrefix || '';
-          this.updateCollectionConfigField(config.id, {
-            name: prefix
-              ? `${prefix} ${randomResult.title}`
-              : randomResult.title,
-          });
+          this.deferConfigName(
+            config.id,
+            prefix ? `${prefix} ${randomResult.title}` : randomResult.title
+          );
         }
         logger.info(`Using random MDBList list: ${listUrl}`, {
           label: 'MDBList Collections',
