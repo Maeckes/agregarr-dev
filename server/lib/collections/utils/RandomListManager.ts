@@ -1,5 +1,6 @@
 import type { TraktListResponse } from '@server/api/trakt';
 import type { LibraryItemsCache } from '@server/lib/collections/core/CollectionUtilities';
+import { isAllowedListTitle } from '@server/lib/collections/utils/listLanguage';
 import logger from '@server/logger';
 import {
   buildTraktRedirectUri,
@@ -988,7 +989,13 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   ): Promise<string[]> {
     if (sourceType === 'letterboxd') {
       // Letterboxd is movie-only; its pool persists and grows across syncs
-      return targetMediaType === 'tv' ? [] : this.getLetterboxdPool();
+      // The slug is the only title hint before fetching; the real title is
+      // checked again during validation
+      if (targetMediaType === 'tv') return [];
+      return (await this.getLetterboxdPool()).filter((url) => {
+        const slug = url.match(/\/list\/([^/]+)/)?.[1];
+        return !slug || isAllowedListTitle(slug.replace(/-/g, ' '));
+      });
     }
     if (sourceType === 'mdblist') {
       // MDBList pool persists and grows across syncs, split by media type
@@ -996,6 +1003,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
       return lists
         .filter((l) => !targetMediaType || l.mediatype === wanted)
+        .filter((l) => isAllowedListTitle(l.name))
         .map((l) => l.url);
     }
 
@@ -2106,7 +2114,13 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       return null;
     }
     const name = (summary.name || '').trim();
-    if (!name || this.MDBLIST_JUNK_NAME.test(name)) return null;
+    if (
+      !name ||
+      this.MDBLIST_JUNK_NAME.test(name) ||
+      !isAllowedListTitle(name)
+    ) {
+      return null;
+    }
     return {
       url: `https://mdblist.com/lists/${summary.user_name}/${summary.slug}`,
       name,
@@ -2844,6 +2858,22 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
             '@server/lib/collections/utils/CloudflareSolver'
           );
           html = await CloudflareSolver.fetchPage(url);
+        }
+
+        // Only English or German lists
+        const pageTitle = html
+          .match(/<title>([^<]+)<\/title>/i)?.[1]
+          ?.replace(/&#0?39;|&#x27;/g, "'")
+          .replace(/&amp;/g, '&')
+          .replace(/&lrm;|&rlm;/g, '')
+          .replace(/,\s*a\s+list\s+of\s+films?\s+by.*$/i, '')
+          .replace(/\s*(•|&bull;|\||-)\s*Letterboxd.*$/i, '');
+        if (pageTitle && !isAllowedListTitle(pageTitle)) {
+          logger.debug(`Skipping non-English/German list: ${pageTitle}`, {
+            label: 'RandomListManager',
+            url,
+          });
+          return false;
         }
 
         // Parse the HTML to extract Letterboxd items using the proper parser

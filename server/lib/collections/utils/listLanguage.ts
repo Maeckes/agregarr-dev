@@ -1,0 +1,52 @@
+// Rough "is this list title English or German?" check for random list picks.
+// Titles are short, so this scores function words instead of running full
+// language detection.
+
+const ALLOWED_WORDS = new Set(
+  [
+    // English
+    'the a an of and or for to in on with my our your you i we best great good films film movies movie shows show series list lists all every ever that this when what who about from by is are be watch should must top time favourite favorite',
+    // German
+    'der die das und mit für fur ein eine nicht ist von zu auf im den dem zum zur beste besten bester filme serien alle aller zeiten meine unsere sollte muss',
+  ]
+    .join(' ')
+    .split(' ')
+);
+
+// Function words of other languages that are not common English/German words
+const FOREIGN_WORDS = new Set(
+  [
+    // French
+    'le la les du et un une pour avec dans sur au aux ce cette qui que pas est sont mes mon ma ses son nos vos l d qu c j n s plus tous toutes meilleurs',
+    // Spanish / Portuguese / Italian
+    'de el los las y con para por del una uno al lo como más mas os do da dos das em não nao um uma il gli della delle dei degli che di è mejores melhores migliori',
+    // Dutch
+    'het een van en voor niet ik je',
+  ]
+    .join(' ')
+    .split(' ')
+);
+
+export function isAllowedListTitle(title: string): boolean {
+  const text = title.normalize('NFC').toLowerCase();
+
+  // Non-Latin scripts (Greek, Cyrillic, Hebrew, Arabic, Thai, CJK, Hangul)
+  if (/[Ͱ-ϿЀ-ӿ֐-ۿ฀-๿぀-ヿ㐀-鿿가-힯]/.test(text)) {
+    return false;
+  }
+
+  const words = text.split(/[^a-zÀ-ɏ]+/).filter(Boolean);
+  let allowed = 0;
+  let foreign = 0;
+  for (const w of words) {
+    if (ALLOWED_WORDS.has(w)) allowed++;
+    else if (FOREIGN_WORDS.has(w)) foreign++;
+  }
+  const accented = (text.match(/[À-ÖØ-öø-ɏ]/g) ?? []).filter(
+    (c) => !'äöüß'.includes(c)
+  ).length;
+
+  if (foreign >= 2 && foreign > allowed) return false;
+  if (foreign >= 1 && allowed === 0 && accented > 0) return false;
+  return true;
+}
