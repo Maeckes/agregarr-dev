@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   easterSunday,
+  isProgramOffAir,
   resolveActiveTheme,
   resolveDaySpec,
   themeTags,
@@ -95,5 +96,31 @@ describe('resolveActiveTheme', () => {
     expect(
       themeTags('Cozy, Christmas Movies; urban loneliness|Amélie')
     ).toEqual(['cozy', 'christmas-movies', 'urban-loneliness', 'amelie']);
+  });
+});
+
+describe('isProgramOffAir', () => {
+  const christmasOnly = {
+    subtype: 'random',
+    program: {
+      events: [
+        { name: 'Xmas', start: 'advent1', end: '26-12', theme: 'christmas' },
+      ],
+    },
+  };
+  it('is off air outside its events', () => {
+    expect(
+      isProgramOffAir(christmasOnly, new Date('2026-07-01T12:00:00'))
+    ).toBe(true);
+    expect(
+      isProgramOffAir(christmasOnly, new Date('2026-12-20T12:00:00'))
+    ).toBe(false);
+  });
+  it('is always on with a rotation or default theme', () => {
+    const july = new Date('2026-07-01T12:00:00');
+    expect(
+      isProgramOffAir({ ...christmasOnly, randomTheme: 'cozy' }, july)
+    ).toBe(false);
+    expect(isProgramOffAir({ subtype: 'random' }, july)).toBe(false);
   });
 });

@@ -184,3 +184,29 @@ export function themeTags(theme: string): string[] {
     )
   );
 }
+
+/** Program with events but no rotation or default theme: an event-only row */
+export function isEventOnlyProgram(
+  program: CollectionProgram | undefined,
+  defaultTheme: string | undefined
+): boolean {
+  const hasEvents = (program?.events ?? []).some((e) => e.theme?.trim());
+  const hasRotation = (program?.rotation?.themes ?? []).some((t) => t?.trim());
+  return hasEvents && !hasRotation && !defaultTheme?.trim();
+}
+
+/** Event-only random collection with no event running today */
+export function isProgramOffAir(
+  config: {
+    subtype?: string;
+    randomTheme?: string;
+    program?: CollectionProgram;
+  },
+  now: Date = new Date()
+): boolean {
+  return (
+    config.subtype === 'random' &&
+    isEventOnlyProgram(config.program, config.randomTheme) &&
+    resolveActiveTheme(config.program, undefined, now) === null
+  );
+}

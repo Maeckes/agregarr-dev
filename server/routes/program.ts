@@ -3,6 +3,7 @@ import type {
   ProgramEvent,
 } from '@server/lib/collections/program/schedule';
 import {
+  isEventOnlyProgram,
   isValidDaySpec,
   resolveActiveTheme,
 } from '@server/lib/collections/program/schedule';
@@ -154,6 +155,7 @@ function summary(c: ConfigLike) {
     libraryName: c.libraryName,
     randomTheme: c.randomTheme ?? '',
     program: c.program ?? {},
+    eventOnly: isEventOnlyProgram(c.program, c.randomTheme),
   };
 }
 

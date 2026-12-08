@@ -1,13 +1,15 @@
 import Alert from '@app/components/Common/Alert';
 import Button from '@app/components/Common/Button';
 import PageTitle from '@app/components/Common/PageTitle';
+import NewRowModal from '@app/components/Program/NewRowModal';
 import type { CollectionProgramConfig } from '@app/types/collections';
 import {
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
+  PlusIcon,
 } from '@heroicons/react/24/outline';
 import axios from 'axios';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
@@ -25,6 +27,7 @@ interface ProgramCollection {
   type: string;
   randomTheme: string;
   program: CollectionProgramConfig;
+  eventOnly: boolean;
   timeline: Segment[];
 }
 
@@ -87,6 +90,7 @@ const Timeline = ({
 const ProgramPage = () => {
   const { addToast } = useToasts();
   const fileInput = useRef<HTMLInputElement>(null);
+  const [newRowOpen, setNewRowOpen] = useState(false);
   const { data, error, mutate } = useSWR<ProgramResponse>(
     '/api/v1/program?days=365'
   );
@@ -156,6 +160,10 @@ const ProgramPage = () => {
       <div className="mb-8 flex items-start justify-between gap-4">
         <h3 className="heading text-white">Program</h3>
         <div className="flex gap-2">
+          <Button buttonType="primary" onClick={() => setNewRowOpen(true)}>
+            <PlusIcon />
+            <span>New row</span>
+          </Button>
           <Button buttonType="default" onClick={exportJson} disabled={!data}>
             <ArrowDownTrayIcon />
             <span>Export</span>
@@ -181,14 +189,19 @@ const ProgramPage = () => {
         </div>
       </div>
 
+      {newRowOpen && (
+        <NewRowModal
+          onClose={() => setNewRowOpen(false)}
+          onCreated={() => mutate()}
+        />
+      )}
+
       {error && !data && (
         <Alert type="error" title="Could not load the program." />
       )}
 
       {data && data.collections.length === 0 && (
-        <p className="description">
-          Random Letterboxd or MDBList collections with a theme show up here.
-        </p>
+        <p className="description">Nothing planned yet.</p>
       )}
 
       {data && data.collections.length > 0 && (
@@ -216,7 +229,7 @@ const ProgramPage = () => {
                     {c.name}
                   </div>
                   <div className="truncate text-xs text-gray-400">
-                    {today?.theme ?? 'Any list'}
+                    {today?.theme ?? (c.eventOnly ? 'Off air' : 'Any list')}
                   </div>
                 </div>
                 <div className="flex-1">
