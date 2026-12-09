@@ -45,12 +45,20 @@ const RowsView = ({
     setRefreshing(c.id);
     try {
       await axios.post(`/api/v1/collections/${c.id}/sync`);
-      addToast('Drawing a new list…', {
-        appearance: 'success',
+      addToast('Drawing a new list. This can take a few minutes.', {
+        appearance: 'info',
         autoDismiss: true,
       });
-      // The draw takes a moment; reload the names afterwards
-      setTimeout(onChanged, 15000);
+      // Letterboxd draws can take minutes: reload until the list changes
+      const before = c.current?.url;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 15000));
+        const { data } = await axios.get<{ current?: { url: string } | null }>(
+          `/api/v1/program/${c.id}`
+        );
+        if (data.current?.url && data.current.url !== before) break;
+      }
+      onChanged();
     } catch (e) {
       const message = axios.isAxiosError(e)
         ? (e.response?.data as { message?: string })?.message ?? e.message
@@ -96,6 +104,9 @@ const RowsView = ({
                   {name}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
+                  {refreshing === c.id && (
+                    <span className="text-orange-400">Drawing…</span>
+                  )}
                   <Badge>{mine ? 'My lists' : 'Tags'}</Badge>
                   <Badge>
                     {c.type === 'mdblist' ? 'MDBList' : 'Letterboxd'}
@@ -125,9 +136,13 @@ const RowsView = ({
                 title="Draw a new list now"
                 disabled={refreshing === c.id}
                 onClick={() => refresh(c)}
-                className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white disabled:animate-spin"
+                className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white disabled:text-orange-400"
               >
-                <ArrowPathIcon className="h-4 w-4" />
+                <ArrowPathIcon
+                  className={`h-4 w-4 ${
+                    refreshing === c.id ? 'animate-spin' : ''
+                  }`}
+                />
               </button>
               <button
                 type="button"
