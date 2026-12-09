@@ -1,35 +1,50 @@
+import { PRESETS } from '@app/components/Collections/FormSections/ProgramSection';
 import Modal from '@app/components/Common/Modal';
+import type { GroupedEvent } from '@app/components/Program/EventsView';
 import type { ProgramCollection } from '@app/components/Program/types';
-import { rowColor } from '@app/components/Program/types';
+import { rowColor, rowName } from '@app/components/Program/types';
 import axios from 'axios';
 import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 
 interface AddEventModalProps {
   /** ISO date that was clicked */
-  day: string;
+  day?: string;
+  /** Event being edited */
+  group?: GroupedEvent;
   collections: ProgramCollection[];
   onClose: () => void;
   onSaved: () => void;
 }
 
-const toSpec = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}`;
+const toSpec = (iso?: string) =>
+  iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}` : '';
+
+const same = (
+  a: { name: string; start: string; end: string; theme: string },
+  b: { name: string; start: string; end: string; theme: string }
+) =>
+  a.name === b.name &&
+  a.start === b.start &&
+  a.end === b.end &&
+  a.theme === b.theme;
 
 const inputClass =
   'mt-1 w-full rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white';
 
 const AddEventModal = ({
   day,
+  group,
   collections,
   onClose,
   onSaved,
 }: AddEventModalProps) => {
   const { addToast } = useToasts();
-  const [name, setName] = useState('');
-  const [theme, setTheme] = useState('');
-  const [start, setStart] = useState(toSpec(day));
-  const [end, setEnd] = useState(toSpec(day));
-  const [rows, setRows] = useState<string[]>([]);
+  const [name, setName] = useState(group?.event.name ?? '');
+  const [theme, setTheme] = useState(group?.event.theme ?? '');
+  const [start, setStart] = useState(group?.event.start ?? toSpec(day));
+  const [end, setEnd] = useState(group?.event.end ?? toSpec(day));
+  const [rows, setRows] = useState<string[]>(group?.rowIds ?? []);
   const [saving, setSaving] = useState(false);
 
   const ready = theme.trim() && start.trim() && end.trim() && rows.length > 0;
@@ -45,17 +60,27 @@ const AddEventModal = ({
       };
       await axios.put('/api/v1/program', {
         collections: collections
-          .filter((c) => rows.includes(c.id))
-          .map((c) => ({
-            id: c.id,
-            randomTheme: c.randomTheme,
-            program: {
-              ...c.program,
-              events: [...(c.program.events ?? []), event],
-            },
-          })),
+          .filter(
+            (c) => rows.includes(c.id) || (group && group.rowIds.includes(c.id))
+          )
+          .map((c) => {
+            const kept = (c.program.events ?? []).filter(
+              (e) => !group || !same(e, group.event)
+            );
+            return {
+              id: c.id,
+              randomTheme: c.randomTheme,
+              program: {
+                ...c.program,
+                events: rows.includes(c.id) ? [...kept, event] : kept,
+              },
+            };
+          }),
       });
-      addToast('Event added.', { appearance: 'success', autoDismiss: true });
+      addToast(group ? 'Event saved.' : 'Event added.', {
+        appearance: 'success',
+        autoDismiss: true,
+      });
       onSaved();
       onClose();
     } catch (e) {
@@ -70,8 +95,8 @@ const AddEventModal = ({
 
   return (
     <Modal
-      title="New event"
-      okText="Add"
+      title={group ? 'Event' : 'New event'}
+      okText={group ? 'Save' : 'Add'}
       okButtonType="primary"
       okDisabled={!ready || saving}
       loading={saving}
@@ -81,6 +106,28 @@ const AddEventModal = ({
       customMaxWidth="sm:max-w-xl"
     >
       <div className="space-y-4">
+        {!group && (
+          <select
+            aria-label="Template"
+            className={inputClass}
+            value=""
+            onChange={(e) => {
+              const p = PRESETS.find((x) => x.name === e.target.value);
+              if (!p) return;
+              setName(p.name);
+              setStart(p.start);
+              setEnd(p.end);
+              setTheme(p.theme);
+            }}
+          >
+            <option value="">Start from a template…</option>
+            {PRESETS.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="flex gap-3">
           <div className="flex-1">
             <label htmlFor="eventName" className="text-label">
@@ -153,11 +200,14 @@ const AddEventModal = ({
                   className="h-2 w-2 shrink-0 rounded-full"
                   style={{ background: rowColor(i) }}
                 />
-                <span className="truncate">{c.displayName ?? c.name}</span>
+                <span className="truncate">{rowName(c)}</span>
                 <span className="text-xs text-gray-500">{c.libraryName}</span>
               </label>
             ))}
           </div>
+        </div>
+        <div className="label-tip">
+          Days: 24-12, easter, pentecost, advent1, thanksgiving, with +N or -N.
         </div>
       </div>
     </Modal>

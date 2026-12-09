@@ -2,6 +2,7 @@ import type { ProgramCollection } from '@app/components/Program/types';
 import {
   isOff,
   rowColor,
+  rowName,
   segmentOn,
   themeLabel,
 } from '@app/components/Program/types';
@@ -70,7 +71,7 @@ const CalendarView = ({
               className="h-2.5 w-2.5 rounded-full"
               style={{ background: color }}
             />
-            {c.displayName ?? c.name}
+            {rowName(c)}
           </button>
         ))}
       </div>
@@ -143,7 +144,7 @@ const CalendarView = ({
                     return (
                       <div
                         key={c.id}
-                        title={`${c.displayName ?? c.name}: ${
+                        title={`${rowName(c)}: ${
                           s.eventName ? `${s.eventName} (${s.theme})` : s.theme
                         }`}
                         className={`flex items-center gap-1 truncate rounded px-1 text-xs ${

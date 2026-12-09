@@ -8,7 +8,7 @@ import type React from 'react';
 
 type ProgramEvent = NonNullable<CollectionProgramConfig['events']>[number];
 
-const PRESETS: ProgramEvent[] = [
+export const PRESETS: ProgramEvent[] = [
   {
     name: 'Christmas',
     start: '20-12',
@@ -35,6 +35,8 @@ const isValidDay = (spec: string) =>
   DAY_SPEC.test(spec.trim().replace(/\s+/g, ''));
 
 interface ProgramSectionProps {
+  /** Events are edited on their own (Program page) */
+  hideEvents?: boolean;
   values: CollectionFormConfig;
   setFieldValue: (
     field: string,
@@ -46,6 +48,7 @@ interface ProgramSectionProps {
 }
 
 const ProgramSection = ({
+  hideEvents,
   values,
   setFieldValue,
   handleChange,
@@ -164,81 +167,87 @@ const ProgramSection = ({
         </label>
       </div>
 
-      <div>
-        <div className="text-label">Events</div>
-        <div className="mt-1 space-y-2">
-          {events.map((event, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
-              <input
-                aria-label="Event name"
-                className="w-32 rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
-                value={event.name}
-                placeholder="Name"
-                onChange={(e) => setEvent(i, { name: e.target.value })}
-              />
-              {(['start', 'end'] as const).map((key) => (
+      {!hideEvents && (
+        <div>
+          <div className="text-label">Events</div>
+          <div className="mt-1 space-y-2">
+            {events.map((event, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
                 <input
-                  key={key}
-                  aria-label={key === 'start' ? 'From' : 'To'}
-                  className={`w-28 rounded-md border bg-gray-700 px-2 py-1 text-sm text-white ${
-                    event[key] && !isValidDay(event[key])
-                      ? 'border-red-500'
-                      : 'border-gray-500'
-                  }`}
-                  value={event[key]}
-                  placeholder={key === 'start' ? '24-12' : 'easter+1'}
-                  onChange={(e) => setEvent(i, { [key]: e.target.value })}
+                  aria-label="Event name"
+                  className="w-32 rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
+                  value={event.name}
+                  placeholder="Name"
+                  onChange={(e) => setEvent(i, { name: e.target.value })}
                 />
-              ))}
-              <input
-                aria-label="Event theme"
-                className="min-w-[10rem] flex-1 rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
-                value={event.theme}
-                placeholder="Theme"
-                onChange={(e) => setEvent(i, { theme: e.target.value })}
-              />
-              <button
-                type="button"
-                aria-label="Remove event"
-                className="text-gray-400 hover:text-red-400"
-                onClick={() =>
+                {(['start', 'end'] as const).map((key) => (
+                  <input
+                    key={key}
+                    aria-label={key === 'start' ? 'From' : 'To'}
+                    className={`w-28 rounded-md border bg-gray-700 px-2 py-1 text-sm text-white ${
+                      event[key] && !isValidDay(event[key])
+                        ? 'border-red-500'
+                        : 'border-gray-500'
+                    }`}
+                    value={event[key]}
+                    placeholder={key === 'start' ? '24-12' : 'easter+1'}
+                    onChange={(e) => setEvent(i, { [key]: e.target.value })}
+                  />
+                ))}
+                <input
+                  aria-label="Event theme"
+                  className="min-w-[10rem] flex-1 rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
+                  value={event.theme}
+                  placeholder="Theme"
+                  onChange={(e) => setEvent(i, { theme: e.target.value })}
+                />
+                <button
+                  type="button"
+                  aria-label="Remove event"
+                  className="text-gray-400 hover:text-red-400"
+                  onClick={() =>
+                    setProgram({
+                      ...program,
+                      events: events.filter((_, j) => j !== i),
+                    })
+                  }
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+            ))}
+            <select
+              aria-label="Add event"
+              className="rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
+              value=""
+              onChange={(e) => {
+                const preset =
+                  e.target.value === 'custom'
+                    ? { name: '', start: '', end: '', theme: '' }
+                    : PRESETS.find((p) => p.name === e.target.value);
+                if (preset) {
                   setProgram({
                     ...program,
-                    events: events.filter((_, j) => j !== i),
-                  })
+                    events: [...events, { ...preset }],
+                  });
                 }
-              >
-                <XMarkIcon className="h-5 w-5" />
-              </button>
-            </div>
-          ))}
-          <select
-            aria-label="Add event"
-            className="rounded-md border border-gray-500 bg-gray-700 px-2 py-1 text-sm text-white"
-            value=""
-            onChange={(e) => {
-              const preset =
-                e.target.value === 'custom'
-                  ? { name: '', start: '', end: '', theme: '' }
-                  : PRESETS.find((p) => p.name === e.target.value);
-              if (preset) {
-                setProgram({ ...program, events: [...events, { ...preset }] });
-              }
-            }}
-          >
-            <option value="">+ Add event</option>
-            {PRESETS.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-            <option value="custom">Custom</option>
-          </select>
+              }}
+            >
+              <option value="">+ Add event</option>
+              {PRESETS.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div className="label-tip">
+            Days: 24-12, easter, pentecost, advent1, thanksgiving, with +N or
+            -N.
+          </div>
         </div>
-        <div className="label-tip">
-          Days: 24-12, easter, pentecost, advent1, thanksgiving, with +N or -N.
-        </div>
-      </div>
+      )}
     </div>
   );
 };
