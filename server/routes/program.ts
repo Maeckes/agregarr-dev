@@ -3,6 +3,7 @@ import type {
   ProgramEvent,
 } from '@server/lib/collections/program/schedule';
 import {
+  applyThemeToTitle,
   isEventOnlyProgram,
   isValidDaySpec,
   resolveActiveTheme,
@@ -34,6 +35,28 @@ interface ConfigLike {
   libraryName?: string;
   randomTheme?: string;
   program?: CollectionProgram;
+  isActive?: boolean;
+  timeRestriction?: {
+    alwaysActive?: boolean;
+    weeklySchedule?: Record<string, boolean>;
+  };
+}
+
+const WEEKDAYS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+];
+
+/** Weekdays the row is on (index = Date.getDay()), null when every day */
+function activeWeekdays(c: ConfigLike): boolean[] | null {
+  const t = c.timeRestriction;
+  if (!t || t.alwaysActive !== false || !t.weeklySchedule) return null;
+  return WEEKDAYS.map((d) => t.weeklySchedule?.[d] !== false);
 }
 
 class ProgramValidationError extends Error {}
@@ -148,12 +171,20 @@ function timeline(config: ConfigLike, from: number, days: number) {
   return segments;
 }
 
+/** Name as Plex shows it today (templates resolved) */
+function displayName(c: ConfigLike): string {
+  if (!c.name || c.name === 'DYNAMIC_RANDOM_TITLE') return 'Random list';
+  return applyThemeToTitle(c.name, c.program, c.randomTheme);
+}
+
 function summary(c: ConfigLike) {
   return {
     id: c.id,
     name: c.name,
+    displayName: displayName(c),
     type: c.type,
     libraryName: c.libraryName,
+    weekdays: activeWeekdays(c),
     randomTheme: c.randomTheme ?? '',
     program: c.program ?? {},
     eventOnly: isEventOnlyProgram(c.program, c.randomTheme),

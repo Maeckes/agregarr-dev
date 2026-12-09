@@ -1,8 +1,16 @@
 import Alert from '@app/components/Common/Alert';
 import Button from '@app/components/Common/Button';
 import PageTitle from '@app/components/Common/PageTitle';
+import AddEventModal from '@app/components/Program/AddEventModal';
+import CalendarView from '@app/components/Program/CalendarView';
+import EditRowModal from '@app/components/Program/EditRowModal';
 import NewRowModal from '@app/components/Program/NewRowModal';
-import type { CollectionProgramConfig } from '@app/types/collections';
+import type {
+  ProgramCollection,
+  ProgramResponse,
+  Segment,
+} from '@app/components/Program/types';
+import { DAY_MS, isOff } from '@app/components/Program/types';
 import {
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
@@ -13,31 +21,6 @@ import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
-interface Segment {
-  from: string;
-  to: string;
-  theme: string | null;
-  source: 'event' | 'rotation' | 'default' | null;
-  eventName?: string;
-}
-
-interface ProgramCollection {
-  id: string;
-  name: string;
-  type: string;
-  randomTheme: string;
-  program: CollectionProgramConfig;
-  eventOnly: boolean;
-  timeline: Segment[];
-}
-
-interface ProgramResponse {
-  from: string;
-  days: number;
-  collections: ProgramCollection[];
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
 const themeColor = (theme: string, source: Segment['source']) => {
@@ -51,6 +34,33 @@ const themeColor = (theme: string, source: Segment['source']) => {
 const dayIndex = (iso: string, from: string) =>
   Math.round((Date.parse(iso) - Date.parse(from)) / DAY_MS);
 
+/**
+ * Short rotations (a new theme every few days) would turn into confetti:
+ * merge them into one calm block and keep only events in colour.
+ */
+const displaySegments = (collection: ProgramCollection): Segment[] => {
+  const rotation = collection.program.rotation;
+  const calm =
+    !!rotation && (rotation.shuffle || (rotation.everyDays ?? 7) < 7);
+  if (!calm) return collection.timeline.filter((s) => s.theme);
+  const every = rotation?.everyDays ?? 7;
+  const label = `${rotation?.shuffle ? 'Shuffle' : 'Rotate'} · ${
+    rotation?.themes.length ?? 0
+  } themes · ${every === 1 ? 'daily' : `every ${every} days`}`;
+  const merged: Segment[] = [];
+  for (const s of collection.timeline) {
+    if (!s.theme) continue;
+    const last = merged[merged.length - 1];
+    if (s.source === 'rotation') {
+      if (last && last.source === 'rotation') last.to = s.to;
+      else merged.push({ ...s, theme: label });
+    } else {
+      merged.push(s);
+    }
+  }
+  return merged;
+};
+
 const Timeline = ({
   collection,
   from,
@@ -59,38 +69,49 @@ const Timeline = ({
   collection: ProgramCollection;
   from: string;
   days: number;
-}) => (
-  <div className="relative h-9 overflow-hidden rounded-md bg-stone-800">
-    {collection.timeline
-      .filter((s) => s.theme)
-      .map((s) => {
+}) => {
+  const themes = collection.program.rotation?.themes ?? [];
+  return (
+    <div className="relative h-9 overflow-hidden rounded-md bg-stone-800">
+      {displaySegments(collection).map((s) => {
         const start = dayIndex(s.from, from);
         const length = dayIndex(s.to, from) - start + 1;
         const label = s.eventName || s.theme || '';
+        const merged = s.source === 'rotation' && label.includes(' · ');
         return (
           <div
             key={s.from}
-            title={`${s.from} – ${s.to}: ${label}${
-              s.eventName ? ` (${s.theme})` : ''
-            }`}
+            title={
+              merged
+                ? `${s.from} – ${s.to}: ${themes.join(', ')}`
+                : `${s.from} – ${s.to}: ${label}${
+                    s.eventName ? ` (${s.theme})` : ''
+                  }`
+            }
             className="absolute top-0 flex h-full items-center overflow-hidden whitespace-nowrap border-r border-stone-900 px-1 text-xs text-white"
             style={{
               left: `${(start / days) * 100}%`,
               width: `${(length / days) * 100}%`,
-              background: themeColor(s.theme ?? '', s.source),
+              background: merged
+                ? 'hsl(25 10% 22%)'
+                : themeColor(s.theme ?? '', s.source),
             }}
           >
             {length / days > 0.04 ? label : ''}
           </div>
         );
       })}
-  </div>
-);
+    </div>
+  );
+};
 
 const ProgramPage = () => {
   const { addToast } = useToasts();
   const fileInput = useRef<HTMLInputElement>(null);
   const [newRowOpen, setNewRowOpen] = useState(false);
+  const [view, setView] = useState<'month' | 'year'>('month');
+  const [editing, setEditing] = useState<ProgramCollection | null>(null);
+  const [eventDay, setEventDay] = useState<string | null>(null);
   const { data, error, mutate } = useSWR<ProgramResponse>(
     '/api/v1/program?days=365'
   );
@@ -196,6 +217,23 @@ const ProgramPage = () => {
         />
       )}
 
+      {editing && (
+        <EditRowModal
+          collection={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => mutate()}
+        />
+      )}
+
+      {eventDay && data && (
+        <AddEventModal
+          day={eventDay}
+          collections={data.collections.filter((c) => !isOff(c))}
+          onClose={() => setEventDay(null)}
+          onSaved={() => mutate()}
+        />
+      )}
+
       {error && !data && (
         <Alert type="error" title="Could not load the program." />
       )}
@@ -205,6 +243,35 @@ const ProgramPage = () => {
       )}
 
       {data && data.collections.length > 0 && (
+        <div className="mb-6 inline-flex rounded-md bg-stone-800 p-0.5">
+          {(['month', 'year'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              className={`rounded px-4 py-1.5 text-sm ${
+                view === v
+                  ? 'bg-stone-600 font-semibold text-white'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              {v === 'month' ? 'Month' : 'Year'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {data && data.collections.length > 0 && view === 'month' && (
+        <CalendarView
+          from={data.from}
+          days={data.days}
+          collections={data.collections}
+          onDay={setEventDay}
+          onRow={setEditing}
+        />
+      )}
+
+      {data && data.collections.length > 0 && view === 'year' && (
         <div className="space-y-5">
           <div className="relative ml-0 h-5 text-xs text-gray-400 sm:ml-56">
             {months.map((m) => (
@@ -224,14 +291,24 @@ const ProgramPage = () => {
                 key={c.id}
                 className="flex flex-col gap-1 sm:flex-row sm:items-center"
               >
-                <div className="w-56 shrink-0 pr-3">
-                  <div className="truncate text-sm font-semibold text-white">
-                    {c.name}
+                <button
+                  type="button"
+                  onClick={() => setEditing(c)}
+                  className="w-56 shrink-0 pr-3 text-left"
+                >
+                  <div className="truncate text-sm font-semibold text-white hover:underline">
+                    {c.displayName ?? c.name}
                   </div>
                   <div className="truncate text-xs text-gray-400">
-                    {today?.theme ?? (c.eventOnly ? 'Off air' : 'Any list')}
+                    {isOff(c)
+                      ? 'Off'
+                      : today?.theme
+                      ? `Today: ${today.eventName ?? today.theme}`
+                      : c.eventOnly
+                      ? 'Off air'
+                      : 'Any list'}
                   </div>
-                </div>
+                </button>
                 <div className="flex-1">
                   <Timeline collection={c} from={data.from} days={data.days} />
                 </div>
