@@ -410,7 +410,11 @@ describe('MDBList random pool', () => {
     state.settings = { mdblist: { apiKey: 'test' } };
     mdblistMock.getTopLists.mockResolvedValue([
       summary({}),
-      summary({ slug: 'best-shows', name: 'Best Shows', mediatype: 'show' }),
+      summary({
+        slug: 'best-shows',
+        name: 'Mind-Bending Shows',
+        mediatype: 'show',
+      }),
       summary({ slug: 'my-watchlist', name: 'My Watchlist' }),
       summary({ slug: 'tiny', name: 'Tiny', items: 3 }),
       summary({ slug: 'secret', name: 'Secret', private: true }),
