@@ -428,8 +428,16 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         return fallback;
       }
 
-      const title = await this.extractTitleFromUrl(result, sourceType);
-      if (isAllowedListTitle(title) && !isChartListTitle(title)) {
+      const { own } = await this.getRowLists(configId);
+      const mine = own.find(
+        (l) => normalizeListUrl(l.url) === normalizeListUrl(result)
+      );
+      const title =
+        mine?.title?.trim() ||
+        (await this.extractTitleFromUrl(result, sourceType));
+      // The user's own lists skip the title filters
+      if (mine || (isAllowedListTitle(title) && !isChartListTitle(title))) {
+        if (configId) await this.persistLastRandomTitle(configId, title);
         return { url: result, title };
       }
       logger.info(`Skipping random ${sourceType} list by title: ${title}`, {
@@ -437,6 +445,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         url: result,
       });
       fallback ??= { url: result, title };
+    }
+    if (fallback && configId) {
+      await this.persistLastRandomTitle(configId, fallback.title);
     }
     return fallback;
   }
@@ -642,6 +653,99 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
    * Resolve a configId to the real config entry. Multi-source temp configs use
    * the format `${parentId}-${sourceId}` — strip the suffix to find the parent.
    */
+  /** The row's own settings: lists it added, lists it blocked */
+  private static async getRowLists(configId?: string): Promise<{
+    own: { url: string; title?: string; tags?: string[] }[];
+    ownOnly: boolean;
+    blocked: Set<string>;
+  }> {
+    const empty = { own: [], ownOnly: false, blocked: new Set<string>() };
+    if (!configId) return empty;
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const entry = this.resolveConfigEntry(
+        getSettings().plex.collectionConfigs || [],
+        configId
+      );
+      if (!entry) return empty;
+      const c = entry.config as {
+        ownLists?: { url: string; title?: string; tags?: string[] }[];
+        ownListsOnly?: boolean;
+        blockedLists?: string[];
+      };
+      return {
+        own: Array.isArray(c.ownLists) ? c.ownLists : [],
+        ownOnly: !!c.ownListsOnly,
+        blocked: new Set((c.blockedLists ?? []).map(normalizeListUrl)),
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  /**
+   * Mix the row's own lists into the candidates (only those whose tags fit
+   * today's theme, when they have tags) and drop the lists it blocked.
+   */
+  private static async applyRowLists(
+    configId: string | undefined,
+    sourceType: RandomListSource,
+    urls: string[],
+    theme?: string
+  ): Promise<string[]> {
+    const { own, ownOnly, blocked } = await this.getRowLists(configId);
+    const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
+    const mine = own.filter((l) => l.url.includes(host));
+    let fitting = mine;
+    if (theme?.trim()) {
+      const { themeTags } = await import(
+        '@server/lib/collections/program/schedule'
+      );
+      const wanted = new Set(themeTags(theme));
+      const tagged = mine.filter((l) =>
+        themeTags((l.tags ?? []).join(',')).some((t) => wanted.has(t))
+      );
+      const untagged = mine.filter((l) => !(l.tags ?? []).length);
+      fitting = tagged.length > 0 ? tagged : ownOnly ? mine : untagged;
+    }
+    const base = ownOnly && mine.length > 0 ? [] : urls;
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const url of [...fitting.map((l) => l.url), ...base]) {
+      const key = normalizeListUrl(url);
+      if (seen.has(key) || blocked.has(key)) continue;
+      seen.add(key);
+      result.push(url);
+    }
+    return result;
+  }
+
+  /** Remember the title of the list a row shows now */
+  private static async persistLastRandomTitle(
+    configId: string,
+    title: string
+  ): Promise<void> {
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const settings = getSettings();
+      const configs = settings.plex.collectionConfigs || [];
+      const entry = this.resolveConfigEntry(configs, configId);
+      if (!entry) return;
+      configs[entry.index] = {
+        ...configs[entry.index],
+        lastRandomTitle: title,
+      } as (typeof configs)[number];
+      settings.plex.collectionConfigs = configs;
+      settings.save();
+    } catch (error) {
+      logger.warn('Failed to persist lastRandomTitle', {
+        label: 'RandomListManager',
+        configId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   private static resolveConfigEntry(
     configs: { id: string }[],
     configId: string
@@ -856,7 +960,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     configId?: string,
     theme?: string
   ): Promise<string | null> {
-    const urls = await this.getRandomUrls(sourceType, targetMediaType, theme);
+    const urls = await this.applyRowLists(
+      configId,
+      sourceType,
+      await this.getRandomUrls(sourceType, targetMediaType, theme),
+      theme
+    );
     const userConfig = this.readConfig(sourceType);
     const hasUserUrls =
       userConfig.enabled &&
@@ -2390,6 +2499,47 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
    * cached for a week. Movies come from Letterboxd tag pages, shows (and
    * movies) from MDBList search.
    */
+  /**
+   * Lists already found for these theme tags (cache only, no network), with
+   * a readable title, for the Program page
+   */
+  public static getFoundThemeLists(
+    sourceType: 'letterboxd' | 'mdblist',
+    tags: string[],
+    targetMediaType?: 'movie' | 'tv'
+  ): { url: string; title: string; tag: string }[] {
+    const cache = this.readThemeCache(sourceType);
+    const names = new Map(
+      sourceType === 'mdblist'
+        ? this.readMdblistPool().lists.map((l) => [normalizeListUrl(l.url), l])
+        : []
+    );
+    const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
+    const seen = new Set<string>();
+    const result: { url: string; title: string; tag: string }[] = [];
+    for (const tag of tags) {
+      for (const url of cache[tag]?.urls ?? []) {
+        const key = normalizeListUrl(url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const entry = names.get(key);
+        if (sourceType === 'mdblist') {
+          if (!entry) continue;
+          if (targetMediaType && entry.mediatype !== wanted) continue;
+        }
+        const slug = url.replace(/\/+$/, '').split('/').pop() ?? url;
+        result.push({
+          url,
+          title:
+            entry?.name ??
+            slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+          tag,
+        });
+      }
+    }
+    return result;
+  }
+
   private static async getThemedUrls(
     sourceType: RandomListSource,
     theme: string,
@@ -2415,7 +2565,21 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       );
       result = result.filter((url) => {
         const entry = known.get(normalizeListUrl(url));
-        return !!entry && (!targetMediaType || entry.mediatype === wanted);
+        if (!entry || (targetMediaType && entry.mediatype !== wanted)) {
+          return false;
+        }
+        // Some lists are tagged with the wrong media type on MDBList
+        const name = entry.name.toLowerCase();
+        if (targetMediaType === 'tv' && /\b(movies?|films?)\b/.test(name)) {
+          return false;
+        }
+        if (
+          targetMediaType === 'movie' &&
+          /\b(shows?|series|tv|sitcoms?)\b/.test(name)
+        ) {
+          return false;
+        }
+        return true;
       });
     }
     return result;

@@ -40,6 +40,9 @@ const portableFields = [
   'dynamicTitlePrefix',
   'randomListCooldownDays',
   'randomTheme',
+  'ownLists',
+  'ownListsOnly',
+  'blockedLists',
   'program',
   'visibilityConfig',
   'sortOrderHome',
@@ -192,6 +195,7 @@ const strippedFields = [
   'sortTitleArticleNormalized',
   'isPromotedToHub',
   'randomListHistory',
+  'lastRandomTitle',
 ] as const satisfies readonly (keyof CollectionConfig)[];
 
 type PortableField = (typeof portableFields)[number];

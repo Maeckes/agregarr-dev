@@ -9432,6 +9432,25 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/{id}/found:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Lists already found for the theme tags of one random collection
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /rotation-groups:
     get:
       summary: List rotation groups

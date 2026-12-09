@@ -7,6 +7,7 @@ import {
   isEventOnlyProgram,
   isValidDaySpec,
   resolveActiveTheme,
+  themeTags,
 } from '@server/lib/collections/program/schedule';
 import { getSettings } from '@server/lib/settings';
 import { Router } from 'express';
@@ -37,6 +38,12 @@ interface ConfigLike {
   program?: CollectionProgram;
   isActive?: boolean;
   template?: string;
+  lastRandomUrl?: string;
+  lastRandomTitle?: string;
+  ownLists?: OwnList[];
+  ownListsOnly?: boolean;
+  blockedLists?: string[];
+
   timeRestriction?: {
     alwaysActive?: boolean;
     weeklySchedule?: Record<string, boolean>;
@@ -61,7 +68,49 @@ function activeWeekdays(c: ConfigLike): boolean[] | null {
   return WEEKDAYS.map((d) => t.weeklySchedule?.[d] !== false);
 }
 
+interface OwnList {
+  url: string;
+  title?: string;
+  tags?: string[];
+}
+
 class ProgramValidationError extends Error {}
+
+const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
+
+function validateOwnLists(input: unknown): OwnList[] {
+  if (!Array.isArray(input)) {
+    throw new ProgramValidationError('ownLists must be an array');
+  }
+  return input.map((raw) => {
+    const l = (raw ?? {}) as Record<string, unknown>;
+    const url = String(l.url ?? '').trim();
+    if (!LIST_URL.test(url)) {
+      throw new ProgramValidationError(
+        `Not a Letterboxd or MDBList list URL: ${url}`
+      );
+    }
+    const tags = Array.isArray(l.tags)
+      ? l.tags.map((t) => String(t).trim()).filter(Boolean)
+      : [];
+    const title = String(l.title ?? '').trim();
+    return {
+      url,
+      ...(title && { title }),
+      ...(tags.length > 0 && { tags }),
+    };
+  });
+}
+
+/** Every theme tag a row can draw with (default, rotation, events) */
+function allThemeTags(c: ConfigLike): string[] {
+  const themes = [
+    c.randomTheme ?? '',
+    ...(c.program?.rotation?.themes ?? []),
+    ...(c.program?.events ?? []).map((e) => e.theme),
+  ];
+  return Array.from(new Set(themes.flatMap((t) => themeTags(t ?? ''))));
+}
 
 const isProgrammable = (c: ConfigLike) =>
   c.subtype === 'random' && PROGRAMMABLE_TYPES.includes(c.type ?? '');
@@ -175,7 +224,17 @@ function timeline(config: ConfigLike, from: number, days: number) {
 
 /** Name as Plex shows it today (templates resolved) */
 function displayName(c: ConfigLike): string {
-  if (!c.name || c.name === 'DYNAMIC_RANDOM_TITLE') return 'Random list';
+  if (
+    c.template === 'DYNAMIC_RANDOM_TITLE' ||
+    c.name === 'DYNAMIC_RANDOM_TITLE'
+  ) {
+    return (
+      c.lastRandomTitle ||
+      (c.name !== 'DYNAMIC_RANDOM_TITLE' && c.name) ||
+      'Random list'
+    );
+  }
+  if (!c.name) return 'Random list';
   return applyThemeToTitle(c.name, c.program, c.randomTheme);
 }
 
@@ -187,6 +246,12 @@ function summary(c: ConfigLike) {
     type: c.type,
     libraryName: c.libraryName,
     weekdays: activeWeekdays(c),
+    current: c.lastRandomUrl
+      ? { url: c.lastRandomUrl, title: c.lastRandomTitle ?? '' }
+      : null,
+    ownLists: c.ownLists ?? [],
+    ownListsOnly: !!c.ownListsOnly,
+    blockedLists: c.blockedLists ?? [],
     title:
       c.template === 'DYNAMIC_RANDOM_TITLE' ? '' : c.template || c.name || '',
     randomTheme: c.randomTheme ?? '',
@@ -215,6 +280,23 @@ function applyUpdate(
   }
   if (body.program !== undefined) {
     updated.program = validateProgram(body.program) ?? {};
+  }
+  if (body.ownLists !== undefined) {
+    updated.ownLists = validateOwnLists(body.ownLists);
+  }
+  if (body.ownListsOnly !== undefined) {
+    updated.ownListsOnly = body.ownListsOnly === true;
+  }
+  if (body.blockedLists !== undefined) {
+    if (
+      !Array.isArray(body.blockedLists) ||
+      body.blockedLists.some((u) => typeof u !== 'string')
+    ) {
+      throw new ProgramValidationError('blockedLists must be a string array');
+    }
+    updated.blockedLists = (body.blockedLists as string[])
+      .map((u) => u.trim())
+      .filter(Boolean);
   }
   if (body.title !== undefined) {
     const title = String(body.title ?? '').trim();
@@ -308,6 +390,29 @@ programRoutes.put('/', (req, res) => {
     }
     throw error;
   }
+});
+
+programRoutes.get('/:id/found', async (req, res) => {
+  const configs = getSettings().plex
+    .collectionConfigs as unknown as ConfigLike[];
+  const config = configs.find((c) => c.id === req.params.id);
+  if (!config || !isProgrammable(config)) {
+    return res.status(404).json({ message: 'Collection not found' });
+  }
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  const { getMediaTypeFromLibrary } = await import(
+    '@server/lib/collections/core/CollectionUtilities'
+  );
+  const source = config.type === 'mdblist' ? 'mdblist' : 'letterboxd';
+  return res.json({
+    lists: RandomListManager.getFoundThemeLists(
+      source,
+      allThemeTags(config),
+      getMediaTypeFromLibrary(config.libraryId as string)
+    ),
+  });
 });
 
 programRoutes.get('/:id', (req, res) => {

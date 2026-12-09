@@ -147,3 +147,26 @@ describe('row settings from the program page', () => {
     ).rejects.toMatchObject({ response: { status: 400 } });
   });
 });
+
+describe('own and blocked lists', () => {
+  it('stores own lists with tags and blocked lists', async () => {
+    const res = await axios.put(`${base}/a`, {
+      ownLists: [
+        { url: 'https://letterboxd.com/me/list/odd/', tags: ['kurios', ' '] },
+      ],
+      ownListsOnly: true,
+      blockedLists: ['https://letterboxd.com/x/list/top-250/'],
+    });
+    expect(res.data.ownLists).toEqual([
+      { url: 'https://letterboxd.com/me/list/odd/', tags: ['kurios'] },
+    ]);
+    expect(res.data.ownListsOnly).toBe(true);
+    expect(res.data.blockedLists).toHaveLength(1);
+  });
+
+  it('rejects other URLs', async () => {
+    await expect(
+      axios.put(`${base}/a`, { ownLists: [{ url: 'https://example.com/x' }] })
+    ).rejects.toMatchObject({ response: { status: 400 } });
+  });
+});

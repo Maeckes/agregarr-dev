@@ -61,6 +61,12 @@ export type SonarrMonitorType =
   | 'lastSeason' // Monitor all episodes of the last season
   | 'none'; // No episodes will be monitored
 
+export interface RandomOwnList {
+  url: string;
+  title?: string;
+  tags?: string[];
+}
+
 export interface Library {
   readonly key: string;
   readonly name: string;
@@ -106,6 +112,10 @@ export interface CollectionConfig {
   readonly randomListCooldownDays?: number; // Random lists: days before the same list may be picked again (default 90)
   readonly randomTheme?: string; // Random lists: theme tags, e.g. "cozy, christmas"
   readonly program?: CollectionProgram; // Random lists: theme rotation and dated events
+  readonly ownLists?: RandomOwnList[]; // Random lists: lists the user added, with optional tags
+  readonly ownListsOnly?: boolean; // Random lists: draw only from ownLists
+  readonly blockedLists?: string[]; // Random lists: never draw these URLs
+  readonly lastRandomTitle?: string; // Random lists: title of the list shown now
   readonly randomListHistory?: readonly { url: string; usedAt: string }[]; // Random lists: picks with ISO timestamps (managed by server)
   readonly visibilityConfig: {
     usersHome: boolean;
