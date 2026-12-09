@@ -1,9 +1,11 @@
 import Button from '@app/components/Common/Button';
+import EventEditor from '@app/components/Program/EventEditor';
 import type { ProgramCollection } from '@app/components/Program/types';
 import { rowColor, rowName } from '@app/components/Program/types';
 import type { CollectionProgramConfig } from '@app/types/collections';
-import { PencilIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { PlusIcon } from '@heroicons/react/24/outline';
 import axios from 'axios';
+import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 
 type ProgramEvent = NonNullable<CollectionProgramConfig['events']>[number];
@@ -51,17 +53,12 @@ export const withoutEvent = (
 interface EventsViewProps {
   collections: ProgramCollection[];
   onNew: () => void;
-  onEdit: (group: GroupedEvent) => void;
   onChanged: () => void;
 }
 
-const EventsView = ({
-  collections,
-  onNew,
-  onEdit,
-  onChanged,
-}: EventsViewProps) => {
+const EventsView = ({ collections, onNew, onChanged }: EventsViewProps) => {
   const { addToast } = useToasts();
+  const [open, setOpen] = useState<string | null>(null);
   const groups = groupEvents(collections);
 
   const remove = async (g: GroupedEvent) => {
@@ -88,50 +85,51 @@ const EventsView = ({
       {groups.length === 0 && <p className="description">No events yet.</p>}
       <div className="space-y-2">
         {groups.map((g) => (
-          <div
-            key={key(g.event)}
-            className="flex items-center gap-4 rounded-lg bg-stone-800/60 px-4 py-3"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold text-white">{g.event.name}</div>
-              <div className="text-xs text-gray-400">
-                {g.event.start} – {g.event.end} · {g.event.theme}
+          <div key={key(g.event)} className="rounded-lg bg-stone-800/60">
+            <button
+              type="button"
+              onClick={() =>
+                setOpen(open === key(g.event) ? null : key(g.event))
+              }
+              className="flex w-full items-center gap-4 rounded-lg px-4 py-3 text-left hover:bg-stone-700/40"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-white">{g.event.name}</div>
+                <div className="text-xs text-gray-400">
+                  {g.event.start} – {g.event.end} · {g.event.theme}
+                </div>
               </div>
-            </div>
-            <div className="flex flex-wrap justify-end gap-1.5">
-              {g.rowIds.map((id) => {
-                const i = collections.findIndex((c) => c.id === id);
-                const c = collections[i];
-                return (
-                  <span
-                    key={id}
-                    className="flex items-center gap-1 rounded bg-stone-700 px-1.5 py-0.5 text-xs text-gray-200"
-                  >
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {g.rowIds.map((id) => {
+                  const i = collections.findIndex((c) => c.id === id);
+                  const c = collections[i];
+                  return (
                     <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ background: rowColor(i) }}
-                    />
-                    {c ? rowName(c) : id}
-                  </span>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              title="Edit"
-              onClick={() => onEdit(g)}
-              className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
-            >
-              <PencilIcon className="h-4 w-4" />
+                      key={id}
+                      className="flex items-center gap-1 rounded bg-stone-700 px-1.5 py-0.5 text-xs text-gray-200"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: rowColor(i) }}
+                      />
+                      {c ? rowName(c) : id}
+                    </span>
+                  );
+                })}
+              </div>
             </button>
-            <button
-              type="button"
-              title="Remove"
-              onClick={() => remove(g)}
-              className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
-            >
-              <TrashIcon className="h-4 w-4" />
-            </button>
+            {open === key(g.event) && (
+              <EventEditor
+                group={g}
+                collections={collections}
+                onClose={() => setOpen(null)}
+                onSaved={onChanged}
+                onRemove={() => {
+                  setOpen(null);
+                  remove(g);
+                }}
+              />
+            )}
           </div>
         ))}
       </div>

@@ -190,7 +190,6 @@ const ProgramPage = () => {
             <EventsView
               collections={collections}
               onNew={() => setEventModal({})}
-              onEdit={(group) => setEventModal({ group })}
               onChanged={() => mutate()}
             />
           )}

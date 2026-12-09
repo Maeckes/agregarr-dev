@@ -29,6 +29,33 @@ const same = (
   a.end === b.end &&
   a.theme === b.theme;
 
+/** Replace an event (or add one) on the chosen rows */
+export const saveEvent = (
+  collections: ProgramCollection[],
+  group: GroupedEvent | undefined,
+  event: { name: string; start: string; end: string; theme: string },
+  rows: string[]
+) =>
+  axios.put('/api/v1/program', {
+    collections: collections
+      .filter(
+        (c) => rows.includes(c.id) || (group && group.rowIds.includes(c.id))
+      )
+      .map((c) => {
+        const kept = (c.program.events ?? []).filter(
+          (e) => !group || !same(e, group.event)
+        );
+        return {
+          id: c.id,
+          randomTheme: c.randomTheme,
+          program: {
+            ...c.program,
+            events: rows.includes(c.id) ? [...kept, event] : kept,
+          },
+        };
+      }),
+  });
+
 const inputClass =
   'mt-1 w-full rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white';
 
@@ -58,25 +85,7 @@ const AddEventModal = ({
         end: end.trim(),
         theme: theme.trim(),
       };
-      await axios.put('/api/v1/program', {
-        collections: collections
-          .filter(
-            (c) => rows.includes(c.id) || (group && group.rowIds.includes(c.id))
-          )
-          .map((c) => {
-            const kept = (c.program.events ?? []).filter(
-              (e) => !group || !same(e, group.event)
-            );
-            return {
-              id: c.id,
-              randomTheme: c.randomTheme,
-              program: {
-                ...c.program,
-                events: rows.includes(c.id) ? [...kept, event] : kept,
-              },
-            };
-          }),
-      });
+      await saveEvent(collections, group, event, rows);
       addToast(group ? 'Event saved.' : 'Event added.', {
         appearance: 'success',
         autoDismiss: true,

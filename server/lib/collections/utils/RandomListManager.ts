@@ -46,6 +46,15 @@ interface MdblistPoolEntry {
   likes: number;
 }
 
+/** A list the user re-tagged or blocked, for every row */
+export interface ListLibraryEntry {
+  url: string;
+  title?: string;
+  tags?: string[];
+  mediatype?: 'movie' | 'show';
+  blocked?: boolean;
+}
+
 interface MdblistPool {
   lists: MdblistPoolEntry[];
   queries: Record<string, number>; // search query -> last run (ms)
@@ -432,11 +441,17 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const mine = own.find(
         (l) => normalizeListUrl(l.url) === normalizeListUrl(result)
       );
+      const curated =
+        this.readListLibrary()[normalizeListUrl(result)]?.tags?.length;
       const title =
         mine?.title?.trim() ||
         (await this.extractTitleFromUrl(result, sourceType));
-      // The user's own lists skip the title filters
-      if (mine || (isAllowedListTitle(title) && !isChartListTitle(title))) {
+      // The user's own and re-tagged lists skip the title filters
+      if (
+        mine ||
+        curated ||
+        (isAllowedListTitle(title) && !isChartListTitle(title))
+      ) {
         if (configId) await this.persistLastRandomTitle(configId, title);
         return { url: result, title };
       }
@@ -694,6 +709,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     theme?: string
   ): Promise<string[]> {
     const { own, ownOnly, blocked } = await this.getRowLists(configId);
+    for (const key of this.blockedListKeys()) blocked.add(key);
     const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
     const mine = own.filter((l) => l.url.includes(host));
     let fitting = mine;
@@ -2507,8 +2523,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     sourceType: 'letterboxd' | 'mdblist',
     tags: string[],
     targetMediaType?: 'movie' | 'tv'
-  ): { url: string; title: string; tag: string }[] {
+  ): { url: string; title: string; tag: string; tags: string[] }[] {
     const cache = this.readThemeCache(sourceType);
+    const library = this.readListLibrary();
     const names = new Map(
       sourceType === 'mdblist'
         ? this.readMdblistPool().lists.map((l) => [normalizeListUrl(l.url), l])
@@ -2516,12 +2533,28 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     );
     const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
     const seen = new Set<string>();
-    const result: { url: string; title: string; tag: string }[] = [];
+    const result: {
+      url: string;
+      title: string;
+      tag: string;
+      tags: string[];
+    }[] = [];
+    // Re-tagged lists first, under their new tags
+    for (const item of this.libraryListsForTags(
+      sourceType,
+      tags,
+      targetMediaType
+    )) {
+      seen.add(normalizeListUrl(item.url));
+      result.push(item);
+    }
     for (const tag of tags) {
       for (const url of cache[tag]?.urls ?? []) {
         const key = normalizeListUrl(url);
         if (seen.has(key)) continue;
         seen.add(key);
+        const own = library[key];
+        if (own?.blocked || own?.tags?.length) continue;
         const entry = names.get(key);
         if (sourceType === 'mdblist') {
           if (!entry) continue;
@@ -2534,10 +2567,171 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
             entry?.name ??
             slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
           tag,
+          tags: [tag],
         });
       }
     }
     return result;
+  }
+
+  private static listLibraryPath(): string | null {
+    return this.configDir
+      ? path.join(this.configDir, 'list-library.json')
+      : null;
+  }
+
+  /** Lists the user re-tagged or blocked, keyed by normalized URL */
+  public static readListLibrary(): Record<string, ListLibraryEntry> {
+    const file = this.listLibraryPath();
+    if (!file || !fs.existsSync(file)) return {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      return parsed?.lists && typeof parsed.lists === 'object'
+        ? parsed.lists
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private static writeListLibrary(lists: Record<string, ListLibraryEntry>) {
+    const file = this.listLibraryPath();
+    if (!file) return;
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ lists }, null, 2));
+    fs.renameSync(tmp, file);
+  }
+
+  /**
+   * Re-tag or block a list for every row. Tags move it into the themes with
+   * those tags (and out of the theme it was found under); empty tags and
+   * blocked=false forget it.
+   */
+  public static async updateListLibrary(
+    url: string,
+    patch: {
+      title?: string;
+      tags?: string[];
+      blocked?: boolean;
+      mediatype?: 'movie' | 'show';
+    }
+  ): Promise<ListLibraryEntry | null> {
+    const { themeTags } = await import(
+      '@server/lib/collections/program/schedule'
+    );
+    const lists = this.readListLibrary();
+    const key = normalizeListUrl(url);
+    const entry: ListLibraryEntry = { ...(lists[key] ?? {}), url };
+    if (patch.title !== undefined)
+      entry.title = patch.title.trim() || undefined;
+    if (patch.tags !== undefined) entry.tags = themeTags(patch.tags.join(','));
+    if (patch.blocked !== undefined) entry.blocked = patch.blocked || undefined;
+    if (patch.mediatype) entry.mediatype = patch.mediatype;
+    if (!entry.mediatype && url.includes('mdblist.com')) {
+      entry.mediatype = this.readMdblistPool().lists.find(
+        (l) => normalizeListUrl(l.url) === key
+      )?.mediatype;
+    }
+    if (!entry.title && url.includes('mdblist.com')) {
+      entry.title = this.readMdblistPool().lists.find(
+        (l) => normalizeListUrl(l.url) === key
+      )?.name;
+    }
+    if (!entry.blocked && !entry.tags?.length) {
+      delete lists[key];
+      this.writeListLibrary(lists);
+      return null;
+    }
+    lists[key] = entry;
+    this.writeListLibrary(lists);
+    return entry;
+  }
+
+  private static blockedListKeys(): string[] {
+    return Object.entries(this.readListLibrary())
+      .filter(([, e]) => e.blocked)
+      .map(([key]) => key);
+  }
+
+  /** Re-tagged lists of this source whose tags meet the theme tags */
+  private static libraryListsForTags(
+    sourceType: 'letterboxd' | 'mdblist',
+    tags: string[],
+    targetMediaType?: 'movie' | 'tv'
+  ): { url: string; title: string; tag: string; tags: string[] }[] {
+    const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
+    const wanted = new Set(tags);
+    const media = targetMediaType === 'tv' ? 'show' : 'movie';
+    const result: {
+      url: string;
+      title: string;
+      tag: string;
+      tags: string[];
+    }[] = [];
+    for (const e of Object.values(this.readListLibrary())) {
+      if (e.blocked || !e.url.includes(host)) continue;
+      const hit = (e.tags ?? []).find((t) => wanted.has(t));
+      if (!hit) continue;
+      if (targetMediaType && e.mediatype && e.mediatype !== media) continue;
+      if (sourceType === 'letterboxd' && targetMediaType === 'tv') continue;
+      const slug = e.url.replace(/\/+$/, '').split('/').pop() ?? e.url;
+      result.push({
+        url: e.url,
+        title:
+          e.title ??
+          slug.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+        tag: hit,
+        tags: e.tags ?? [],
+      });
+    }
+    return result;
+  }
+
+  /** Search lists by keyword: MDBList search, Letterboxd tag pages */
+  public static async searchLists(
+    sourceType: 'letterboxd' | 'mdblist',
+    query: string,
+    targetMediaType?: 'movie' | 'tv'
+  ): Promise<{ url: string; title: string }[]> {
+    const q = query.trim();
+    if (!q) return [];
+    const blocked = new Set(this.blockedListKeys());
+    if (sourceType === 'letterboxd') {
+      const tag = q
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const urls = await this.fetchLetterboxdTagLists(tag, 1);
+      return urls
+        .filter((url) => !blocked.has(normalizeListUrl(url)))
+        .map((url) => {
+          const slug = url.replace(/\/+$/, '').split('/').pop() ?? url;
+          return {
+            url,
+            title: slug
+              .replace(/-/g, ' ')
+              .replace(/^./, (c) => c.toUpperCase()),
+          };
+        });
+    }
+    const { getSettings } = await import('@server/lib/settings');
+    const apiKey = getSettings().mdblist?.apiKey;
+    if (!apiKey) return [];
+    const { default: MDBListAPI } = await import('@server/api/mdblist');
+    const found = await new MDBListAPI(apiKey).searchLists(q);
+    const entries = (Array.isArray(found) ? found : [])
+      .map((s) => this.toMdblistPoolEntry(s))
+      .filter((e): e is MdblistPoolEntry => e !== null);
+    const pool = this.readMdblistPool();
+    const byUrl = new Map(pool.lists.map((l) => [normalizeListUrl(l.url), l]));
+    for (const e of entries) byUrl.set(normalizeListUrl(e.url), e);
+    this.writeMdblistPool({ ...pool, lists: Array.from(byUrl.values()) });
+    const media = targetMediaType === 'tv' ? 'show' : 'movie';
+    return entries
+      .filter((e) => !targetMediaType || e.mediatype === media)
+      .filter((e) => !blocked.has(normalizeListUrl(e.url)))
+      .sort((a, b) => b.likes - a.likes)
+      .map((e) => ({ url: e.url, title: e.name }));
   }
 
   private static async getThemedUrls(
@@ -2557,7 +2751,17 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         urls.add(url);
       }
     }
-    let result = Array.from(urls);
+    // Lists the user re-tagged leave the theme they were found under
+    const library = this.readListLibrary();
+    let result = Array.from(urls).filter((url) => {
+      const own = library[normalizeListUrl(url)];
+      return !own?.blocked && !own?.tags?.length;
+    });
+    const retagged = this.libraryListsForTags(
+      sourceType,
+      tags,
+      targetMediaType
+    ).map((l) => l.url);
     if (sourceType === 'mdblist') {
       const wanted = targetMediaType === 'tv' ? 'show' : 'movie';
       const known = new Map(
@@ -2582,7 +2786,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         return true;
       });
     }
-    return result;
+    return [...retagged, ...result];
   }
 
   private static async getThemeTagUrls(
@@ -2617,7 +2821,10 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     return pending;
   }
 
-  private static async fetchLetterboxdTagLists(tag: string): Promise<string[]> {
+  private static async fetchLetterboxdTagLists(
+    tag: string,
+    pageCount = this.LETTERBOXD_TAG_PAGES
+  ): Promise<string[]> {
     try {
       const { getSettings } = await import('@server/lib/settings');
       const usePlainHttp = getSettings().main.letterboxdUsePlainHttp ?? true;
@@ -2632,7 +2839,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         tag
       )}/lists/by/popular/`;
       const pages = solverAvailable
-        ? Array.from({ length: this.LETTERBOXD_TAG_PAGES }, (_, i) =>
+        ? Array.from({ length: pageCount }, (_, i) =>
             i === 0 ? base : `${base}page/${i + 1}/`
           )
         : [base];

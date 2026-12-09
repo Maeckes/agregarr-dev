@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -468,5 +468,56 @@ describe('MDBList chart lists', () => {
     expect(
       internals.toMdblistPoolEntry({ ...base, name: 'Slow Burn Crime Dramas' })
     ).not.toBeNull();
+  });
+});
+
+describe('list library (re-tag and block)', () => {
+  const internals = RandomListManager as unknown as { configDir: string };
+  const originalConfigDir = internals.configDir;
+  let dir: string;
+  const cozy = 'https://letterboxd.com/a/list/cozy-winter-films/';
+  const xmas = 'https://letterboxd.com/b/list/christmas-classics/';
+  const other = 'https://letterboxd.com/c/list/rainy-day-movies/';
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'random-lists-'));
+    internals.configDir = dir;
+    fs.writeFileSync(
+      path.join(dir, 'letterboxd-themes.json'),
+      JSON.stringify({
+        cozy: { at: Date.now(), urls: [cozy, xmas, other] },
+      })
+    );
+  });
+  afterEach(() => {
+    internals.configDir = originalConfigDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('moves a re-tagged list to its new theme', async () => {
+    await RandomListManager.updateListLibrary(xmas, { tags: ['Christmas'] });
+    const cozyLists = RandomListManager.getFoundThemeLists(
+      'letterboxd',
+      ['cozy'],
+      'movie'
+    ).map((l) => l.url);
+    expect(cozyLists).toEqual([cozy, other]);
+    const xmasLists = RandomListManager.getFoundThemeLists(
+      'letterboxd',
+      ['christmas'],
+      'movie'
+    );
+    expect(xmasLists.map((l) => [l.url, l.tag])).toEqual([[xmas, 'christmas']]);
+  });
+
+  it('blocks a list everywhere and can allow it again', async () => {
+    await RandomListManager.updateListLibrary(other, { blocked: true });
+    expect(
+      RandomListManager.getFoundThemeLists('letterboxd', ['cozy']).map(
+        (l) => l.url
+      )
+    ).toEqual([cozy, xmas]);
+    await RandomListManager.updateListLibrary(other, { blocked: false });
+    expect(RandomListManager.readListLibrary()).toEqual({});
   });
 });

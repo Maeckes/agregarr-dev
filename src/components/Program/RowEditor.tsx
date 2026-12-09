@@ -1,56 +1,29 @@
 import ProgramSection from '@app/components/Collections/FormSections/ProgramSection';
 import Button from '@app/components/Common/Button';
-import type {
-  FoundList,
-  OwnList,
-  ProgramCollection,
-} from '@app/components/Program/types';
+import ListsPanel, {
+  errorText,
+  fieldClass,
+  ListLink,
+  TagsInput,
+} from '@app/components/Program/ListsPanel';
+import type { OwnList, ProgramCollection } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import type { CollectionFormConfig } from '@app/types/collections';
-import {
-  ArrowTopRightOnSquareIcon,
-  XMarkIcon,
-} from '@heroicons/react/24/outline';
+import { XMarkIcon } from '@heroicons/react/24/outline';
 import axios from 'axios';
 import { Formik } from 'formik';
 import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
-import useSWR from 'swr';
 
 const DAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
-const fieldClass =
-  'rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white';
 const inputClass = `w-full ${fieldClass}`;
-
-const splitTags = (text: string) =>
-  text
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean);
-
-const errorText = (e: unknown) =>
-  axios.isAxiosError(e)
-    ? (e.response?.data as { message?: string })?.message ?? e.message
-    : String(e);
 
 interface RowEditorProps {
   collection: ProgramCollection;
   onClose: () => void;
   onSaved: () => void;
 }
-
-const ListLink = ({ url, title }: { url: string; title: string }) => (
-  <a
-    href={url}
-    target="_blank"
-    rel="noreferrer"
-    className="flex min-w-0 items-center gap-1 truncate text-sm text-gray-200 hover:text-white hover:underline"
-  >
-    <span className="truncate">{title}</span>
-    <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 shrink-0 text-gray-500" />
-  </a>
-);
 
 const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const { addToast } = useToasts();
@@ -66,27 +39,12 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const [blocked, setBlocked] = useState<string[]>(
     collection.blockedLists ?? []
   );
-  const [newUrl, setNewUrl] = useState('');
-  const [newTags, setNewTags] = useState('');
-  const [showBlocked, setShowBlocked] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const { data: found } = useSWR<{ lists: FoundList[] }>(
-    `/api/v1/program/${collection.id}/found`
-  );
 
-  const host = collection.type === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
-  const urlOk = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i.test(
-    newUrl.trim()
-  );
-
-  const addOwn = () => {
-    if (!urlOk) return;
-    const url = newUrl.trim();
+  const addOwn = ({ url, title }: { url: string; title?: string }) => {
     if (own.some((l) => l.url === url)) return;
-    setOwn([...own, { url, tags: splitTags(newTags) }]);
+    setOwn([...own, { url, title, tags: [] }]);
     setBlocked(blocked.filter((b) => b !== url));
-    setNewUrl('');
-    setNewTags('');
   };
 
   const remove = async () => {
@@ -101,10 +59,6 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
       setSaving(false);
     }
   };
-
-  const foundLists = (found?.lists ?? []).filter(
-    (l) => !blocked.includes(l.url) && !own.some((o) => o.url === l.url)
-  );
 
   return (
     <Formik
@@ -227,18 +181,11 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                       title={l.title || listNameFromUrl(l.url)}
                     />
                   </div>
-                  <input
+                  <TagsInput
                     className={`${fieldClass} w-56 shrink-0`}
-                    placeholder="Tags"
-                    value={(l.tags ?? []).join(', ')}
-                    onChange={(e) =>
-                      setOwn(
-                        own.map((o, j) =>
-                          j === i
-                            ? { ...o, tags: splitTags(e.target.value) }
-                            : o
-                        )
-                      )
+                    tags={l.tags ?? []}
+                    onChange={(tags) =>
+                      setOwn(own.map((o, j) => (j === i ? { ...o, tags } : o)))
                     }
                   />
                   <button
@@ -251,98 +198,22 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                   </button>
                 </div>
               ))}
-              <div className="flex items-center gap-3">
-                <input
-                  className={`${fieldClass} min-w-0 flex-1`}
-                  placeholder={`https://${host}/…`}
-                  value={newUrl}
-                  onChange={(e) => setNewUrl(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addOwn()}
-                />
-                <input
-                  className={`${fieldClass} w-56 shrink-0`}
-                  placeholder="Tags"
-                  value={newTags}
-                  onChange={(e) => setNewTags(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addOwn()}
-                />
-                <Button
-                  buttonType="default"
-                  buttonSize="sm"
-                  disabled={!urlOk}
-                  onClick={addOwn}
-                >
-                  Add
-                </Button>
-              </div>
+              {own.length === 0 && (
+                <div className="text-sm text-gray-500">
+                  None yet. Search or paste a link below.
+                </div>
+              )}
             </div>
           </div>
 
-          {!ownOnly && (
-            <div>
-              <div className="flex items-baseline justify-between">
-                <div className="text-label">Found by tags</div>
-                {blocked.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowBlocked(!showBlocked)}
-                    className="text-xs text-gray-400 hover:text-white"
-                  >
-                    Blocked ({blocked.length})
-                  </button>
-                )}
-              </div>
-              {showBlocked && (
-                <div className="mt-2 space-y-1 rounded-md bg-stone-800 p-2">
-                  {blocked.map((url) => (
-                    <div key={url} className="flex items-center gap-3">
-                      <div className="min-w-0 flex-1 opacity-60">
-                        <ListLink url={url} title={listNameFromUrl(url)} />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setBlocked(blocked.filter((b) => b !== url))
-                        }
-                        className="text-xs text-gray-400 hover:text-white"
-                      >
-                        Allow
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="mt-2 max-h-72 space-y-1 overflow-y-auto pr-1">
-                {!found && (
-                  <div className="text-sm text-gray-500">Loading…</div>
-                )}
-                {found && foundLists.length === 0 && (
-                  <div className="text-sm text-gray-500">
-                    Nothing found yet. Lists appear after the next draw.
-                  </div>
-                )}
-                {foundLists.map((l) => (
-                  <div key={l.url} className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <ListLink url={l.url} title={l.title} />
-                    </div>
-                    <span className="shrink-0 rounded bg-stone-700 px-1.5 text-xs text-gray-300">
-                      {l.tag}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Block"
-                      title="Never show this list"
-                      onClick={() => setBlocked([...blocked, l.url])}
-                      className="rounded p-1 text-gray-400 hover:bg-stone-700 hover:text-white"
-                    >
-                      <XMarkIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <ListsPanel
+            rowIds={[collection.id]}
+            showFound={!ownOnly}
+            exclude={own.map((l) => l.url)}
+            onAdd={addOwn}
+            rowBlocked={blocked}
+            onAllowRow={(url) => setBlocked(blocked.filter((b) => b !== url))}
+          />
 
           <div className="flex items-center justify-between border-t border-stone-700 pt-4">
             <Button

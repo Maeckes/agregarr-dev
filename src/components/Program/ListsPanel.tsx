@@ -1,0 +1,401 @@
+import Button from '@app/components/Common/Button';
+import type { FoundList } from '@app/components/Program/types';
+import { listNameFromUrl } from '@app/components/Program/types';
+import {
+  ArrowTopRightOnSquareIcon,
+  PlusIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
+import axios from 'axios';
+import { useEffect, useRef, useState } from 'react';
+import { useToasts } from 'react-toast-notifications';
+import useSWR from 'swr';
+
+export const fieldClass =
+  'rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white';
+
+export const splitTags = (text: string) =>
+  text
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+export const errorText = (e: unknown) =>
+  axios.isAxiosError(e)
+    ? (e.response?.data as { message?: string })?.message ?? e.message
+    : String(e);
+
+const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
+
+interface LibraryEntry {
+  url: string;
+  title?: string;
+  tags?: string[];
+  blocked?: boolean;
+}
+
+export const ListLink = ({ url, title }: { url: string; title: string }) => (
+  <a
+    href={url}
+    target="_blank"
+    rel="noreferrer"
+    className="flex min-w-0 items-center gap-1 text-sm text-gray-200 hover:text-white hover:underline"
+  >
+    <span className="truncate">{title}</span>
+    <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 shrink-0 text-gray-500" />
+  </a>
+);
+
+/** Comma separated tags, applied when the field loses focus */
+export const TagsInput = ({
+  tags,
+  onChange,
+  className,
+}: {
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  className?: string;
+}) => {
+  const [text, setText] = useState(tags.join(', '));
+  return (
+    <input
+      className={className}
+      placeholder="Tags"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => onChange(splitTags(text))}
+      onKeyDown={(e) => e.key === 'Enter' && onChange(splitTags(text))}
+    />
+  );
+};
+
+const rowClass =
+  'flex items-center gap-2 rounded px-2 py-1 hover:bg-stone-700/60';
+
+/** A found list: name, its tags (click to change), block */
+const FoundRow = ({
+  list,
+  onRetag,
+  onBlock,
+}: {
+  list: FoundList;
+  onRetag: (tags: string[]) => void;
+  onBlock: () => void;
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  const tags = list.tags?.length ? list.tags : [list.tag];
+
+  const commit = () => {
+    setEditing(false);
+    const next = splitTags(text);
+    if (next.join(',') !== tags.join(',')) onRetag(next);
+  };
+
+  return (
+    <div className={rowClass}>
+      <div className="min-w-0 max-w-[60%]">
+        <ListLink url={list.url} title={list.title} />
+      </div>
+      {editing ? (
+        <input
+          ref={input}
+          className="w-48 rounded border border-gray-500 bg-gray-700 px-2 py-0.5 text-xs text-white"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') setEditing(false);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          title="Change tags"
+          onClick={() => {
+            setText(tags.join(', '));
+            setEditing(true);
+          }}
+          className="flex shrink-0 gap-1"
+        >
+          {tags.map((t) => (
+            <span
+              key={t}
+              className="rounded bg-stone-700 px-1.5 text-xs text-gray-300 hover:bg-stone-600 hover:text-white"
+            >
+              {t}
+            </span>
+          ))}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label="Block"
+        title="Never show this list"
+        onClick={onBlock}
+        className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
+      >
+        <XMarkIcon className="h-4 w-4" />
+      </button>
+    </div>
+  );
+};
+
+interface ListsPanelProps {
+  /** Rows whose source and media type the lists are for */
+  rowIds: string[];
+  /** Theme tags to look up; default: each row's own tags */
+  tags?: string;
+  showFound: boolean;
+  /** Lists already in "My lists" */
+  exclude?: string[];
+  onAdd: (list: { url: string; title?: string }) => void | Promise<void>;
+  /** Older per-row blocks */
+  rowBlocked?: string[];
+  onAllowRow?: (url: string) => void;
+}
+
+const ListsPanel = ({
+  rowIds,
+  tags,
+  showFound,
+  exclude = [],
+  onAdd,
+  rowBlocked = [],
+  onAllowRow,
+}: ListsPanelProps) => {
+  const { addToast } = useToasts();
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<
+    { url: string; title: string }[] | null
+  >(null);
+  const [showBlocked, setShowBlocked] = useState(false);
+
+  const query_ = tags !== undefined ? `?tags=${encodeURIComponent(tags)}` : '';
+  const { data: found, mutate: refreshFound } = useSWR<FoundList[]>(
+    showFound && rowIds.length > 0
+      ? `found:${rowIds.join(',')}${query_}`
+      : null,
+    async () => {
+      const all = await Promise.all(
+        rowIds.map((id) =>
+          axios
+            .get<{ lists: FoundList[] }>(`/api/v1/program/${id}/found${query_}`)
+            .then((r) => r.data.lists)
+        )
+      );
+      const seen = new Set<string>();
+      return all.flat().filter((l) => !seen.has(l.url) && !!seen.add(l.url));
+    }
+  );
+  const { data: library, mutate: refreshLibrary } = useSWR<{
+    lists: LibraryEntry[];
+  }>('/api/v1/program/lists');
+
+  const blocked = [
+    ...(library?.lists ?? [])
+      .filter((l) => l.blocked)
+      .map((l) => ({ url: l.url, title: l.title, row: false })),
+    ...rowBlocked.map((url) => ({ url, title: undefined, row: true })),
+  ];
+  const blockedUrls = new Set(blocked.map((b) => b.url));
+  const foundLists = (found ?? []).filter(
+    (l) => !blockedUrls.has(l.url) && !exclude.includes(l.url)
+  );
+
+  const updateLibrary = async (body: Record<string, unknown>) => {
+    await axios.put('/api/v1/program/lists', body);
+    await Promise.all([refreshLibrary(), refreshFound()]);
+  };
+
+  const block = async (l: { url: string; title: string }) => {
+    try {
+      await updateLibrary({ url: l.url, title: l.title, blocked: true });
+      setResults(results?.filter((r) => r.url !== l.url) ?? null);
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
+
+  const retag = async (l: FoundList, next: string[]) => {
+    try {
+      await updateLibrary({ url: l.url, title: l.title, tags: next });
+      addToast(
+        next.length
+          ? `Tagged ${next.join(', ')}. Used from the next draw.`
+          : 'Tags reset.',
+        { appearance: 'success', autoDismiss: true }
+      );
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
+
+  const allow = async (b: { url: string; row: boolean }) => {
+    if (b.row) {
+      onAllowRow?.(b.url);
+      return;
+    }
+    try {
+      await updateLibrary({ url: b.url, blocked: false });
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
+
+  const isUrl = LIST_URL.test(query.trim());
+
+  const go = async () => {
+    const q = query.trim();
+    if (!q) return;
+    if (isUrl) {
+      await onAdd({ url: q });
+      setQuery('');
+      return;
+    }
+    setSearching(true);
+    try {
+      const all = await Promise.all(
+        rowIds.map((id) =>
+          axios
+            .get<{ lists: { url: string; title: string }[] }>(
+              `/api/v1/program/${id}/search`,
+              { params: { q } }
+            )
+            .then((r) => r.data.lists)
+        )
+      );
+      const seen = new Set<string>();
+      setResults(
+        all.flat().filter((l) => !seen.has(l.url) && !!seen.add(l.url))
+      );
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const visibleResults = (results ?? []).filter(
+    (r) => !exclude.includes(r.url) && !blockedUrls.has(r.url)
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="flex items-center gap-2">
+          <input
+            className={`${fieldClass} min-w-0 flex-1`}
+            placeholder="Search lists or paste a link"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && go()}
+          />
+          <Button
+            buttonType="default"
+            buttonSize="sm"
+            disabled={!query.trim() || searching || rowIds.length === 0}
+            onClick={go}
+          >
+            {searching ? 'Searching…' : isUrl ? 'Add' : 'Search'}
+          </Button>
+        </div>
+        {results && (
+          <div className="mt-2 rounded-md bg-stone-800 p-1">
+            <div className="flex items-center justify-between px-2 py-1 text-xs text-gray-400">
+              <span>{visibleResults.length} results</span>
+              <button
+                type="button"
+                className="hover:text-white"
+                onClick={() => setResults(null)}
+              >
+                Close
+              </button>
+            </div>
+            <div className="max-h-60 overflow-y-auto">
+              {visibleResults.map((r) => (
+                <div key={r.url} className={rowClass}>
+                  <div className="min-w-0 max-w-[75%]">
+                    <ListLink url={r.url} title={r.title} />
+                  </div>
+                  <button
+                    type="button"
+                    title="Add"
+                    onClick={() => onAdd(r)}
+                    className="shrink-0 rounded p-0.5 text-gray-400 hover:bg-stone-600 hover:text-white"
+                  >
+                    <PlusIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {showFound && (
+        <div>
+          <div className="flex items-baseline justify-between">
+            <div className="text-label">Found by tags</div>
+            {blocked.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowBlocked(!showBlocked)}
+                className="text-xs text-gray-400 hover:text-white"
+              >
+                Blocked ({blocked.length})
+              </button>
+            )}
+          </div>
+          {showBlocked && (
+            <div className="mt-2 max-h-48 overflow-y-auto rounded-md bg-stone-800 p-1">
+              {blocked.map((b) => (
+                <div key={b.url} className={rowClass}>
+                  <div className="min-w-0 max-w-[75%] opacity-60">
+                    <ListLink
+                      url={b.url}
+                      title={b.title || listNameFromUrl(b.url)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => allow(b)}
+                    className="shrink-0 text-xs text-gray-400 hover:text-white"
+                  >
+                    Allow
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-1 max-h-72 overflow-y-auto">
+            {!found && (
+              <div className="px-2 text-sm text-gray-500">Loading…</div>
+            )}
+            {found && foundLists.length === 0 && (
+              <div className="px-2 text-sm text-gray-500">
+                Nothing found yet. Lists appear after the next draw.
+              </div>
+            )}
+            {foundLists.map((l) => (
+              <FoundRow
+                key={l.url}
+                list={l}
+                onRetag={(next) => retag(l, next)}
+                onBlock={() => block(l)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ListsPanel;

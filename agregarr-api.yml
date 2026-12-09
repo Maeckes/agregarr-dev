@@ -9394,6 +9394,52 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/lists:
+    get:
+      summary: Lists re-tagged or blocked for all random collections
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      summary: Re-tag or block a list for all random collections
+      tags:
+        - collections
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - url
+              properties:
+                url:
+                  type: string
+                title:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                blocked:
+                  type: boolean
+                mediatype:
+                  type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}:
     parameters:
       - in: path
@@ -9432,11 +9478,40 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/{id}/search:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+    get:
+      summary: Search lists for one random collection's source
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}/found:
     parameters:
       - in: path
         name: id
         required: true
+        schema:
+          type: string
+      - in: query
+        name: tags
+        required: false
         schema:
           type: string
     get:

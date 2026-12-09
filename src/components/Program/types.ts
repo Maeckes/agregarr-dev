@@ -38,6 +38,8 @@ export interface FoundList {
   url: string;
   title: string;
   tag: string;
+  /** All tags, when the list was re-tagged */
+  tags?: string[];
 }
 
 /** Readable name from a list URL: .../list/good-films-90-minutes/ */

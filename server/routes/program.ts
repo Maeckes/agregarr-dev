@@ -19,6 +19,10 @@ import { Router } from 'express';
  *   PUT  /program            { collections: [{ id, randomTheme?, program? }] }
  *   GET  /program/:id        one collection's theme and program
  *   PUT  /program/:id        { randomTheme?, program? }
+ *   GET  /program/lists      lists re-tagged or blocked for every row
+ *   PUT  /program/lists      { url, tags?, blocked?, title? }
+ *   GET  /program/:id/found  lists found for the theme tags (?tags=)
+ *   GET  /program/:id/search lists matching ?q= for the row's source
  *
  * The JSON is meant to be edited by hand or generated (e.g. by an AI) and
  * sent back with PUT.
@@ -392,27 +396,93 @@ programRoutes.put('/', (req, res) => {
   }
 });
 
-programRoutes.get('/:id/found', async (req, res) => {
-  const configs = getSettings().plex
-    .collectionConfigs as unknown as ConfigLike[];
-  const config = configs.find((c) => c.id === req.params.id);
-  if (!config || !isProgrammable(config)) {
-    return res.status(404).json({ message: 'Collection not found' });
+/** Lists re-tagged or blocked for every row */
+programRoutes.get('/lists', async (_req, res) => {
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  return res.json({
+    lists: Object.values(RandomListManager.readListLibrary()),
+  });
+});
+
+programRoutes.put('/lists', async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const url = typeof body.url === 'string' ? body.url.trim() : '';
+  if (!LIST_URL.test(url)) {
+    return res.status(400).json({ message: 'Invalid list URL' });
+  }
+  if (
+    body.tags !== undefined &&
+    (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== 'string'))
+  ) {
+    return res.status(400).json({ message: 'tags must be a list of strings' });
   }
   const { RandomListManager } = await import(
     '@server/lib/collections/utils/RandomListManager'
   );
+  const entry = await RandomListManager.updateListLibrary(url, {
+    title: typeof body.title === 'string' ? body.title : undefined,
+    tags: body.tags as string[] | undefined,
+    blocked: typeof body.blocked === 'boolean' ? body.blocked : undefined,
+    mediatype:
+      body.mediatype === 'movie' || body.mediatype === 'show'
+        ? body.mediatype
+        : undefined,
+  });
+  return res.json({ entry });
+});
+
+async function rowContext(id: string) {
+  const configs = getSettings().plex
+    .collectionConfigs as unknown as ConfigLike[];
+  const config = configs.find((c) => c.id === id);
+  if (!config || !isProgrammable(config)) return null;
   const { getMediaTypeFromLibrary } = await import(
     '@server/lib/collections/core/CollectionUtilities'
   );
-  const source = config.type === 'mdblist' ? 'mdblist' : 'letterboxd';
+  return {
+    config,
+    source: (config.type === 'mdblist' ? 'mdblist' : 'letterboxd') as
+      | 'mdblist'
+      | 'letterboxd',
+    media: getMediaTypeFromLibrary(config.libraryId as string),
+  };
+}
+
+/** Lists found for the row's theme tags, or for ?tags=a,b (an event) */
+programRoutes.get('/:id/found', async (req, res) => {
+  const row = await rowContext(req.params.id);
+  if (!row) return res.status(404).json({ message: 'Collection not found' });
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  const tags =
+    typeof req.query.tags === 'string'
+      ? themeTags(req.query.tags)
+      : allThemeTags(row.config);
   return res.json({
-    lists: RandomListManager.getFoundThemeLists(
-      source,
-      allThemeTags(config),
-      getMediaTypeFromLibrary(config.libraryId as string)
-    ),
+    lists: RandomListManager.getFoundThemeLists(row.source, tags, row.media),
   });
+});
+
+/** Search lists for this row's source and media type */
+programRoutes.get('/:id/search', async (req, res) => {
+  const row = await rowContext(req.params.id);
+  if (!row) return res.status(404).json({ message: 'Collection not found' });
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  try {
+    return res.json({
+      lists: await RandomListManager.searchLists(row.source, q, row.media),
+    });
+  } catch (error) {
+    return res.status(502).json({
+      message: error instanceof Error ? error.message : 'Search failed',
+    });
+  }
 });
 
 programRoutes.get('/:id', (req, res) => {
