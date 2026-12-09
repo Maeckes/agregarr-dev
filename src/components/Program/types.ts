@@ -12,10 +12,13 @@ export interface ProgramCollection {
   id: string;
   name: string;
   displayName?: string;
+  /** The user's own name for the row, only shown here */
+  label?: string;
   /** '' = named after the list it shows */
   title?: string;
   type: string;
   libraryName?: string;
+  libraryId?: string | string[];
   randomTheme: string;
   program: CollectionProgramConfig;
   eventOnly: boolean;
@@ -101,6 +104,34 @@ export const segmentOn = (c: ProgramCollection, iso: string) => {
 
 /** Name as Plex shows it: the fixed title, or the list drawn now */
 export const rowName = (c: ProgramCollection) =>
+  c.label ||
+  (c.title ? plexName(c) : '') ||
+  themeLabel(c.randomTheme ?? '') ||
+  c.program.events?.[0]?.name ||
+  plexName(c);
+
+/** "20-12 – 26-12" for a row that only runs during its event */
+export const eventRange = (c: ProgramCollection) => {
+  const e = c.program.events?.[0];
+  return e ? `${e.start} – ${e.end}` : '';
+};
+
+/** Every theme tag a row draws from (theme and rotation) */
+export const rowTags = (c: ProgramCollection) => {
+  const all = [
+    c.randomTheme,
+    ...(c.program.rotation?.themes ?? []),
+    ...(c.eventOnly ? (c.program.events ?? []).map((e) => e.theme) : []),
+  ]
+    .join(',')
+    .split(/[,;|]/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(all));
+};
+
+/** The name the row has in Plex now */
+export const plexName = (c: ProgramCollection) =>
   c.title
     ? c.displayName ?? c.name
     : c.current?.title || c.displayName || c.name;

@@ -1,14 +1,11 @@
 import Alert from '@app/components/Common/Alert';
 import Button from '@app/components/Common/Button';
 import PageTitle from '@app/components/Common/PageTitle';
-import AddEventModal from '@app/components/Program/AddEventModal';
 import CalendarView from '@app/components/Program/CalendarView';
-import type { GroupedEvent } from '@app/components/Program/EventsView';
 import EventsView from '@app/components/Program/EventsView';
 import NewRowModal from '@app/components/Program/NewRowModal';
 import RowsView from '@app/components/Program/RowsView';
 import type { ProgramResponse } from '@app/components/Program/types';
-import { isOff } from '@app/components/Program/types';
 import {
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
@@ -31,12 +28,10 @@ const ProgramPage = () => {
   const { addToast } = useToasts();
   const fileInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>('rows');
-  const [newRowOpen, setNewRowOpen] = useState(false);
-  const [openRow, setOpenRow] = useState<string | null>(null);
-  const [eventModal, setEventModal] = useState<{
-    day?: string;
-    group?: GroupedEvent;
+  const [newRow, setNewRow] = useState<{
+    event?: { day?: string };
   } | null>(null);
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const { data, error, mutate } = useSWR<ProgramResponse>(
     '/api/v1/program?days=365'
   );
@@ -52,6 +47,7 @@ const ProgramPage = () => {
         ownLists: c.ownLists ?? [],
         ownListsOnly: !!c.ownListsOnly,
         blockedLists: c.blockedLists ?? [],
+        label: c.label ?? '',
       })),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -90,9 +86,12 @@ const ProgramPage = () => {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <h3 className="heading text-white">Program</h3>
         <div className="flex gap-2">
-          <Button buttonType="primary" onClick={() => setNewRowOpen(true)}>
+          <Button
+            buttonType="primary"
+            onClick={() => setNewRow(view === 'events' ? { event: {} } : {})}
+          >
             <PlusIcon />
-            <span>New row</span>
+            <span>{view === 'events' ? 'New event' : 'New row'}</span>
           </Button>
           <Button buttonType="default" onClick={exportJson} disabled={!data}>
             <ArrowDownTrayIcon />
@@ -119,20 +118,11 @@ const ProgramPage = () => {
         </div>
       </div>
 
-      {newRowOpen && (
+      {newRow && (
         <NewRowModal
-          onClose={() => setNewRowOpen(false)}
+          event={newRow.event}
+          onClose={() => setNewRow(null)}
           onCreated={() => mutate()}
-        />
-      )}
-
-      {eventModal && data && (
-        <AddEventModal
-          day={eventModal.day}
-          group={eventModal.group}
-          collections={collections.filter((c) => !isOff(c))}
-          onClose={() => setEventModal(null)}
-          onSaved={() => mutate()}
         />
       )}
 
@@ -170,6 +160,7 @@ const ProgramPage = () => {
               openId={openRow}
               onOpen={setOpenRow}
               onChanged={() => mutate()}
+              only={(c) => !c.eventOnly}
             />
           )}
 
@@ -178,18 +169,20 @@ const ProgramPage = () => {
               from={data.from}
               days={data.days}
               collections={collections}
-              onDay={(day) => setEventModal({ day })}
+              onDay={(day) => setNewRow({ event: { day } })}
               onRow={(c) => {
                 setOpenRow(c.id);
-                setView('rows');
+                setView(c.eventOnly ? 'events' : 'rows');
               }}
             />
           )}
 
           {view === 'events' && (
             <EventsView
+              from={data.from}
               collections={collections}
-              onNew={() => setEventModal({})}
+              openId={openRow}
+              onOpen={setOpenRow}
               onChanged={() => mutate()}
             />
           )}

@@ -46,6 +46,7 @@ interface ConfigLike {
   lastRandomTitle?: string;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
+  programLabel?: string;
   blockedLists?: string[];
 
   timeRestriction?: {
@@ -249,12 +250,14 @@ function summary(c: ConfigLike) {
     displayName: displayName(c),
     type: c.type,
     libraryName: c.libraryName,
+    libraryId: c.libraryId,
     weekdays: activeWeekdays(c),
     current: c.lastRandomUrl
       ? { url: c.lastRandomUrl, title: c.lastRandomTitle ?? '' }
       : null,
     ownLists: c.ownLists ?? [],
     ownListsOnly: !!c.ownListsOnly,
+    label: c.programLabel ?? '',
     blockedLists: c.blockedLists ?? [],
     title:
       c.template === 'DYNAMIC_RANDOM_TITLE' ? '' : c.template || c.name || '',
@@ -287,6 +290,12 @@ function applyUpdate(
   }
   if (body.ownLists !== undefined) {
     updated.ownLists = validateOwnLists(body.ownLists);
+  }
+  if (body.label !== undefined) {
+    if (typeof body.label !== 'string' || body.label.length > 100) {
+      throw new ProgramValidationError('label must be a short text');
+    }
+    updated.programLabel = body.label.trim() || undefined;
   }
   if (body.ownListsOnly !== undefined) {
     updated.ownListsOnly = body.ownListsOnly === true;

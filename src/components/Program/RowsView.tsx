@@ -2,11 +2,13 @@ import RowEditor from '@app/components/Program/RowEditor';
 import type { ProgramCollection } from '@app/components/Program/types';
 import {
   daysLabel,
+  eventRange,
   isOff,
+  plexName,
   rowColor,
   rowName,
+  rowTags,
   segmentOn,
-  themeLabel,
 } from '@app/components/Program/types';
 import {
   ArrowPathIcon,
@@ -23,6 +25,8 @@ interface RowsViewProps {
   openId: string | null;
   onOpen: (id: string | null) => void;
   onChanged: () => void;
+  /** Which rows to list (colors stay those of the whole program) */
+  only?: (c: ProgramCollection) => boolean;
 }
 
 const Badge = ({ children }: { children: React.ReactNode }) => (
@@ -37,9 +41,28 @@ const RowsView = ({
   openId,
   onOpen,
   onChanged,
+  only,
 }: RowsViewProps) => {
   const { addToast } = useToasts();
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
+
+  const tagCounts = new Map<string, number>();
+  for (const c of collections.filter((x) => !only || only(x))) {
+    for (const t of rowTags(c)) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+  }
+  // Tags shared by several rows make useful filters
+  const filters = Array.from(tagCounts.entries())
+    .filter(([, n]) => n > 1)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([t]) => t);
+  const shown = collections
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !only || only(c))
+    .filter(({ c }) => !tag || rowTags(c).includes(tag));
+  const libraries = Array.from(
+    new Set(shown.map(({ c }) => c.libraryName ?? ''))
+  );
 
   const refresh = async (c: ProgramCollection) => {
     setRefreshing(c.id);
@@ -69,100 +92,167 @@ const RowsView = ({
     }
   };
 
+  const chip = (value: string | null, text: string) => (
+    <button
+      key={text}
+      type="button"
+      onClick={() => setTag(value)}
+      className={`rounded-full px-3 py-1 text-xs ${
+        tag === value
+          ? 'bg-orange-600 text-white'
+          : 'bg-stone-800 text-gray-300 hover:bg-stone-700'
+      }`}
+    >
+      {text}
+    </button>
+  );
+
   return (
-    <div className="space-y-2">
-      {collections.map((c, i) => {
-        const open = openId === c.id;
-        const today = segmentOn(c, from);
-        const off = isOff(c);
-        const mine = c.ownListsOnly;
-        const name = rowName(c);
-        return (
-          <div
-            key={c.id}
-            className={`rounded-lg bg-stone-800/60 ${
-              open ? 'ring-1 ring-stone-600' : ''
-            }`}
-          >
-            <div className="flex items-center gap-3 px-4 py-3">
-              <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                  off ? 'opacity-30' : ''
-                }`}
-                style={{ background: rowColor(i) }}
-              />
-              <button
-                type="button"
-                onClick={() => onOpen(open ? null : c.id)}
-                className="min-w-0 flex-1 text-left"
-              >
+    <div className="space-y-5">
+      {filters.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {chip(null, 'All')}
+          {filters.map((t) => chip(t, t))}
+        </div>
+      )}
+      {libraries.map((lib) => (
+        <div key={lib} className="space-y-2">
+          {libraries.length > 1 && lib && (
+            <div className="text-sm font-semibold text-gray-400">{lib}</div>
+          )}
+          {shown
+            .filter(({ c }) => (c.libraryName ?? '') === lib)
+            .map(({ c, i }) => {
+              const open = openId === c.id;
+              const today = segmentOn(c, from);
+              const off = isOff(c);
+              const mine = c.ownListsOnly;
+              const name = rowName(c);
+              return (
                 <div
-                  className={`truncate font-semibold ${
-                    off ? 'text-gray-500 line-through' : 'text-white'
+                  key={c.id}
+                  className={`rounded-lg bg-stone-800/60 ${
+                    open ? 'ring-1 ring-stone-600' : ''
                   }`}
                 >
-                  {name}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
-                  {refreshing === c.id && (
-                    <span className="text-orange-400">Drawing…</span>
+                  <div className="flex items-center gap-3 px-4 py-3">
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                        off ? 'opacity-30' : ''
+                      }`}
+                      style={{ background: rowColor(i) }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onOpen(open ? null : c.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div
+                        className={`truncate font-semibold ${
+                          off ? 'text-gray-500 line-through' : 'text-white'
+                        }`}
+                      >
+                        {name}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
+                        {mine && <Badge>My lists only</Badge>}
+                        {rowTags(c)
+                          .slice(0, 8)
+                          .map((t) => (
+                            <span
+                              key={t}
+                              className={`rounded px-1.5 py-0.5 ${
+                                today?.theme &&
+                                rowTags({
+                                  ...c,
+                                  randomTheme: today.theme,
+                                  program: {},
+                                }).includes(t)
+                                  ? 'bg-orange-600 text-white'
+                                  : 'bg-orange-900/40 text-orange-200'
+                              }`}
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        {rowTags(c).length > 8 && (
+                          <span>+{rowTags(c).length - 8}</span>
+                        )}
+                        <span className="ml-1">
+                          {c.type === 'mdblist' ? 'MDBList' : 'Letterboxd'}
+                        </span>
+                        <span>
+                          ·{' '}
+                          {c.eventOnly ? eventRange(c) : daysLabel(c.weekdays)}
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate text-xs text-gray-400">
+                        {refreshing === c.id ? (
+                          <span className="text-orange-400">Drawing…</span>
+                        ) : (
+                          <>
+                            Now:{' '}
+                            <span className="text-gray-200">
+                              {c.eventOnly && !today?.theme
+                                ? 'off air'
+                                : c.current?.title || '–'}
+                            </span>
+                          </>
+                        )}
+                        {c.title && (
+                          <>
+                            {' '}
+                            · In Plex:{' '}
+                            <span className="text-gray-200">{plexName(c)}</span>
+                          </>
+                        )}
+                      </div>
+                    </button>
+                    {c.current?.url && (
+                      <a
+                        href={c.current.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Open the list"
+                        className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
+                      >
+                        <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      title="Draw a new list now"
+                      disabled={refreshing === c.id}
+                      onClick={() => refresh(c)}
+                      className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white disabled:text-orange-400"
+                    >
+                      <ArrowPathIcon
+                        className={`h-4 w-4 ${
+                          refreshing === c.id ? 'animate-spin' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      title="Edit"
+                      onClick={() => onOpen(open ? null : c.id)}
+                      className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
+                    >
+                      <PencilIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {open && (
+                    <RowEditor
+                      collection={c}
+                      onClose={() => onOpen(null)}
+                      onSaved={onChanged}
+                    />
                   )}
-                  <Badge>{mine ? 'My lists' : 'Tags'}</Badge>
-                  <Badge>
-                    {c.type === 'mdblist' ? 'MDBList' : 'Letterboxd'}
-                  </Badge>
-                  {c.libraryName && <span>{c.libraryName}</span>}
-                  <span>· {daysLabel(c.weekdays)}</span>
-                  {today?.theme && (
-                    <span>
-                      · Today: {today.eventName ?? themeLabel(today.theme)}
-                    </span>
-                  )}
                 </div>
-              </button>
-              {c.current?.url && (
-                <a
-                  href={c.current.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Open the list"
-                  className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
-                >
-                  <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-                </a>
-              )}
-              <button
-                type="button"
-                title="Draw a new list now"
-                disabled={refreshing === c.id}
-                onClick={() => refresh(c)}
-                className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white disabled:text-orange-400"
-              >
-                <ArrowPathIcon
-                  className={`h-4 w-4 ${
-                    refreshing === c.id ? 'animate-spin' : ''
-                  }`}
-                />
-              </button>
-              <button
-                type="button"
-                title="Edit"
-                onClick={() => onOpen(open ? null : c.id)}
-                className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
-              >
-                <PencilIcon className="h-4 w-4" />
-              </button>
-            </div>
-            {open && (
-              <RowEditor
-                collection={c}
-                onClose={() => onOpen(null)}
-                onSaved={onChanged}
-              />
-            )}
-          </div>
-        );
-      })}
+              );
+            })}
+        </div>
+      ))}
     </div>
   );
 };

@@ -113,6 +113,7 @@ export interface CollectionConfig {
   readonly randomTheme?: string; // Random lists: theme tags, e.g. "cozy, christmas"
   readonly program?: CollectionProgram; // Random lists: theme rotation and dated events
   readonly ownLists?: RandomOwnList[]; // Random lists: lists the user added, with optional tags
+  readonly programLabel?: string; // Program page: the user's own name for the row
   readonly ownListsOnly?: boolean; // Random lists: draw only from ownLists
   readonly blockedLists?: string[]; // Random lists: never draw these URLs
   readonly lastRandomTitle?: string; // Random lists: title of the list shown now

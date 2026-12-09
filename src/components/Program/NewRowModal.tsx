@@ -1,4 +1,6 @@
-import ProgramSection from '@app/components/Collections/FormSections/ProgramSection';
+import ProgramSection, {
+  PRESETS,
+} from '@app/components/Collections/FormSections/ProgramSection';
 import Modal from '@app/components/Common/Modal';
 import type { CollectionFormConfig } from '@app/types/collections';
 import axios from 'axios';
@@ -14,11 +16,21 @@ interface Library {
 }
 
 interface NewRowModalProps {
+  /** A row that only shows during its dates; with the clicked day */
+  event?: { day?: string };
   onClose: () => void;
   onCreated: () => void;
 }
 
-const NewRowModal = ({ onClose, onCreated }: NewRowModalProps) => {
+const toSpec = (iso?: string) =>
+  iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}` : '';
+
+const fieldClass =
+  'mt-1 w-full rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white';
+
+const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
+  const [start, setStart] = useState(toSpec(event?.day));
+  const [end, setEnd] = useState(toSpec(event?.day));
   const { addToast } = useToasts();
   const [saving, setSaving] = useState(false);
   const { data: libraries = [] } = useSWR<Library[]>(
@@ -36,12 +48,16 @@ const NewRowModal = ({ onClose, onCreated }: NewRowModalProps) => {
           type: 'letterboxd',
           subtype: 'random',
           title: '',
+          label: '',
           randomTheme: '',
           program: {},
-        } as unknown as CollectionFormConfig & { title: string }
+        } as unknown as CollectionFormConfig & { title: string; label: string }
       }
       onSubmit={async (values) => {
-        const v = values as unknown as CollectionFormConfig & { title: string };
+        const v = values as unknown as CollectionFormConfig & {
+          title: string;
+          label: string;
+        };
         const library = usable.find((l) => l.key === v.libraryId);
         if (!library) return;
         setSaving(true);
@@ -59,10 +75,25 @@ const NewRowModal = ({ onClose, onCreated }: NewRowModalProps) => {
               serverOwnerHome: true,
               libraryRecommended: true,
             },
-            randomTheme: v.randomTheme ?? '',
-            program: v.program ?? {},
+            programLabel: v.label.trim() || undefined,
+            randomTheme: event ? '' : v.randomTheme ?? '',
+            program: event
+              ? {
+                  events: [
+                    {
+                      name: v.label.trim() || title || v.randomTheme,
+                      start: start.trim(),
+                      end: end.trim(),
+                      theme: v.randomTheme ?? '',
+                    },
+                  ],
+                }
+              : v.program ?? {},
           });
-          addToast('Row added.', { appearance: 'success', autoDismiss: true });
+          addToast(event ? 'Event added.' : 'Row added.', {
+            appearance: 'success',
+            autoDismiss: true,
+          });
           onCreated();
           onClose();
         } catch (e) {
@@ -76,15 +107,23 @@ const NewRowModal = ({ onClose, onCreated }: NewRowModalProps) => {
       }}
     >
       {({ values, setFieldValue, handleChange, submitForm }) => {
-        const v = values as unknown as CollectionFormConfig & { title: string };
+        const v = values as unknown as CollectionFormConfig & {
+          title: string;
+          label: string;
+        };
         const library = usable.find((l) => l.key === v.libraryId);
         const isShow = library?.type === 'show';
         return (
           <Modal
-            title="New row"
+            title={event ? 'New event' : 'New row'}
             okText="Add"
             okButtonType="primary"
-            okDisabled={!library || saving}
+            okDisabled={
+              !library ||
+              saving ||
+              (!!event &&
+                (!start.trim() || !end.trim() || !v.randomTheme?.trim()))
+            }
             loading={saving}
             cancelText="Cancel"
             onOk={() => submitForm()}
@@ -128,22 +167,106 @@ const NewRowModal = ({ onClose, onCreated }: NewRowModalProps) => {
                 </div>
               </div>
               <div>
+                <label htmlFor="label" className="text-label">
+                  Name
+                </label>
+                <input
+                  id="label"
+                  className="mt-1 w-full rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white"
+                  placeholder="Horror, Kurios…"
+                  value={v.label}
+                  onChange={(e) => setFieldValue('label', e.target.value)}
+                />
+              </div>
+              <div>
                 <label htmlFor="title" className="text-label">
-                  Title
+                  Title in Plex
                 </label>
                 <input
                   id="title"
                   className="mt-1 w-full rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white"
-                  placeholder="List title"
+                  placeholder="Empty: name of the list"
                   value={v.title}
                   onChange={(e) => setFieldValue('title', e.target.value)}
                 />
               </div>
-              <ProgramSection
-                values={v}
-                setFieldValue={setFieldValue}
-                handleChange={handleChange}
-              />
+              {event ? (
+                <>
+                  <div className="flex flex-wrap gap-3">
+                    <div className="min-w-[12rem] flex-1">
+                      <label className="text-label">
+                        Template
+                        <select
+                          className={fieldClass}
+                          value=""
+                          onChange={(e) => {
+                            const p = PRESETS.find(
+                              (x) => x.name === e.target.value
+                            );
+                            if (!p) return;
+                            setFieldValue('label', p.name);
+                            setFieldValue('randomTheme', p.theme);
+                            setStart(p.start);
+                            setEnd(p.end);
+                          }}
+                        >
+                          <option value="">Choose…</option>
+                          {PRESETS.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="w-28">
+                      <label className="text-label">
+                        From
+                        <input
+                          className={fieldClass}
+                          placeholder="20-12"
+                          value={start}
+                          onChange={(e) => setStart(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <div className="w-28">
+                      <label className="text-label">
+                        To
+                        <input
+                          className={fieldClass}
+                          placeholder="26-12"
+                          value={end}
+                          onChange={(e) => setEnd(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-label">
+                      Tags
+                      <input
+                        className={fieldClass}
+                        placeholder="christmas, winter"
+                        value={v.randomTheme ?? ''}
+                        onChange={(e) =>
+                          setFieldValue('randomTheme', e.target.value)
+                        }
+                      />
+                    </label>
+                    <div className="label-tip">
+                      Days: 24-12, easter, pentecost, advent1, thanksgiving,
+                      with +N or -N.
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <ProgramSection
+                  values={v}
+                  setFieldValue={setFieldValue}
+                  handleChange={handleChange}
+                />
+              )}
             </div>
           </Modal>
         );

@@ -29,6 +29,13 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const { addToast } = useToasts();
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(collection.title ?? '');
+  const [label, setLabel] = useState(collection.label ?? '');
+  // A row that only shows during its event
+  const isEvent = collection.eventOnly;
+  const firstEvent = collection.program.events?.[0];
+  const [start, setStart] = useState(firstEvent?.start ?? '');
+  const [end, setEnd] = useState(firstEvent?.end ?? '');
+  const [eventTags, setEventTags] = useState(firstEvent?.theme ?? '');
   // Monday first in the UI, Sunday first in the API
   const [days, setDays] = useState<boolean[]>(() => {
     const api = collection.weekdays ?? Array(7).fill(true);
@@ -73,13 +80,25 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
         try {
           const apiDays = [days[6], ...days.slice(0, 6)];
           await axios.put(`/api/v1/program/${collection.id}`, {
-            randomTheme: values.randomTheme ?? '',
-            program: {
-              ...(values.program ?? {}),
-              events: collection.program.events ?? [],
-            },
+            randomTheme: isEvent ? '' : values.randomTheme ?? '',
+            program: isEvent
+              ? {
+                  events: [
+                    {
+                      name: label.trim() || title.trim() || eventTags.trim(),
+                      start: start.trim(),
+                      end: end.trim(),
+                      theme: eventTags.trim(),
+                    },
+                  ],
+                }
+              : {
+                  ...(values.program ?? {}),
+                  events: collection.program.events ?? [],
+                },
             title,
-            weekdays: apiDays.every(Boolean) ? null : apiDays,
+            label,
+            weekdays: isEvent || apiDays.every(Boolean) ? null : apiDays,
             ownLists: own,
             ownListsOnly: ownOnly,
             blockedLists: blocked,
@@ -104,9 +123,21 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
       {({ values, setFieldValue, handleChange, submitForm }) => (
         <div className="space-y-6 border-t border-stone-700 px-4 pb-4 pt-4">
           <div className="flex flex-wrap items-end gap-4">
+            <div className="min-w-[10rem] flex-1">
+              <label htmlFor={`label-${collection.id}`} className="text-label">
+                Name
+              </label>
+              <input
+                id={`label-${collection.id}`}
+                className={`${inputClass} mt-1`}
+                placeholder="Horror, Kurios…"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </div>
             <div className="min-w-[14rem] flex-1">
               <label htmlFor={`title-${collection.id}`} className="text-label">
-                Title
+                Title in Plex
               </label>
               <input
                 id={`title-${collection.id}`}
@@ -116,28 +147,53 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
-            <div>
-              <div className="text-label">Days</div>
-              <div className="mt-1 flex gap-1">
-                {DAY_LABELS.map((label, i) => (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-pressed={days[i]}
-                    onClick={() =>
-                      setDays(days.map((d, j) => (j === i ? !d : d)))
-                    }
-                    className={`h-9 w-9 rounded-md text-xs font-semibold ${
-                      days[i]
-                        ? 'bg-orange-600 text-white'
-                        : 'bg-gray-700 text-gray-400'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+            {isEvent ? (
+              <>
+                <div className="w-28">
+                  <label className="text-label">
+                    From
+                    <input
+                      className={`${inputClass} mt-1`}
+                      value={start}
+                      onChange={(e) => setStart(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="w-28">
+                  <label className="text-label">
+                    To
+                    <input
+                      className={`${inputClass} mt-1`}
+                      value={end}
+                      onChange={(e) => setEnd(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div>
+                <div className="text-label">Days</div>
+                <div className="mt-1 flex gap-1">
+                  {DAY_LABELS.map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={days[i]}
+                      onClick={() =>
+                        setDays(days.map((d, j) => (j === i ? !d : d)))
+                      }
+                      className={`h-9 w-9 rounded-md text-xs font-semibold ${
+                        days[i]
+                          ? 'bg-orange-600 text-white'
+                          : 'bg-gray-700 text-gray-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div>
@@ -163,12 +219,26 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             </div>
           </div>
 
-          <ProgramSection
-            hideEvents
-            values={values}
-            setFieldValue={setFieldValue}
-            handleChange={handleChange}
-          />
+          {isEvent ? (
+            <div>
+              <label className="text-label">
+                Tags
+                <input
+                  className={`${inputClass} mt-1`}
+                  placeholder="christmas, winter"
+                  value={eventTags}
+                  onChange={(e) => setEventTags(e.target.value)}
+                />
+              </label>
+            </div>
+          ) : (
+            <ProgramSection
+              hideEvents
+              values={values}
+              setFieldValue={setFieldValue}
+              handleChange={handleChange}
+            />
+          )}
 
           <div>
             <div className="text-label">My lists</div>
