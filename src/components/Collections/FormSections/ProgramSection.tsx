@@ -11,7 +11,7 @@ type ProgramEvent = NonNullable<CollectionProgramConfig['events']>[number];
 const PRESETS: ProgramEvent[] = [
   {
     name: 'Christmas',
-    start: 'advent1',
+    start: '20-12',
     end: '26-12',
     theme: 'christmas, cozy',
   },
