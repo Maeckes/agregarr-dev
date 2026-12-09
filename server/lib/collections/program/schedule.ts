@@ -221,3 +221,40 @@ export function isProgramOffAir(
     resolveActiveTheme(config.program, undefined, now) === null
   );
 }
+
+/**
+ * Display label of the active theme for "{theme}" in collection titles:
+ * the event name during an event, otherwise the first tag in title case
+ * ("sci-fi" -> "Sci-Fi", "rom com" -> "Rom Com").
+ */
+export function activeThemeLabel(
+  program: CollectionProgram | undefined,
+  defaultTheme: string | undefined,
+  now: Date = new Date()
+): string {
+  const active = resolveActiveTheme(program, defaultTheme, now);
+  if (!active) return '';
+  if (active.source === 'event' && active.eventName?.trim()) {
+    return active.eventName.trim();
+  }
+  const first = active.theme.split(/[,;|]/)[0]?.trim() ?? '';
+  return first.replace(
+    /(^|[\s\-/])([a-z])/g,
+    (_m, sep: string, c: string) => sep + c.toUpperCase()
+  );
+}
+
+/** Replace "{theme}" in a collection title with the active theme label */
+export function applyThemeToTitle(
+  title: string,
+  program: CollectionProgram | undefined,
+  defaultTheme: string | undefined,
+  now: Date = new Date()
+): string {
+  if (!title.includes('{theme}')) return title;
+  return title
+    .replace(/\{theme\}/g, activeThemeLabel(program, defaultTheme, now))
+    .replace(/\s{2,}/g, ' ')
+    .replace(/[\s:–-]+$/, '')
+    .trim();
+}

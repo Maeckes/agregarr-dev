@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyThemeToTitle,
   easterSunday,
   isProgramOffAir,
   resolveActiveTheme,
@@ -151,5 +152,51 @@ describe('shuffled rotation', () => {
         themes.indexOf(p) === (themes.indexOf(picks[i - 1]) + 1) % themes.length
     );
     expect(inOrder).toBe(false);
+  });
+});
+
+describe('theme in titles', () => {
+  const program = {
+    rotation: { themes: ['sci-fi'], everyDays: 1 },
+    events: [
+      {
+        name: 'Christmas',
+        start: '20-12',
+        end: '26-12',
+        theme: 'christmas, cozy',
+      },
+    ],
+  };
+
+  it('uses the rotation theme in title case', () => {
+    expect(
+      applyThemeToTitle(
+        'Genre: {theme}',
+        program,
+        undefined,
+        new Date('2026-12-09T12:00:00')
+      )
+    ).toBe('Genre: Sci-Fi');
+  });
+
+  it('uses the event name during an event', () => {
+    expect(
+      applyThemeToTitle(
+        'Genre: {theme}',
+        program,
+        undefined,
+        new Date('2026-12-24T12:00:00')
+      )
+    ).toBe('Genre: Christmas');
+  });
+
+  it('leaves other titles alone and handles no theme', () => {
+    expect(applyThemeToTitle('Sundance', program, undefined)).toBe('Sundance');
+    expect(applyThemeToTitle('Genre: {theme}', undefined, 'rom com')).toBe(
+      'Genre: Rom Com'
+    );
+    expect(applyThemeToTitle('Genre: {theme}', undefined, undefined)).toBe(
+      'Genre'
+    );
   });
 });

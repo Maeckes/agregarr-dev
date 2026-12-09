@@ -10,7 +10,10 @@ import { CollectionMetadata } from '@server/entity/CollectionMetadata';
 import { PosterTemplate } from '@server/entity/PosterTemplate';
 import cacheManager from '@server/lib/cache';
 import { clearRemovedCustomArtwork } from '@server/lib/collections/plex/customArtworkCleanup';
-import { isProgramOffAir } from '@server/lib/collections/program/schedule';
+import {
+  applyThemeToTitle,
+  isProgramOffAir,
+} from '@server/lib/collections/program/schedule';
 import type { ServiceUserManager } from '@server/lib/collections/services/ServiceUserManager';
 import { serviceUserManager } from '@server/lib/collections/services/ServiceUserManager';
 import type { TemplateEngine } from '@server/lib/collections/utils/TemplateEngine';
@@ -552,7 +555,10 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
       return config.template || config.name;
     })();
 
-    return this.templateEngine.processTemplate(template, context);
+    return this.templateEngine.processTemplate(
+      applyThemeToTitle(template, config.program, config.randomTheme),
+      context
+    );
   }
 
   /**
