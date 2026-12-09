@@ -124,3 +124,32 @@ describe('isProgramOffAir', () => {
     expect(isProgramOffAir({ subtype: 'random' }, july)).toBe(false);
   });
 });
+
+describe('shuffled rotation', () => {
+  const themes = ['horror', 'drama', 'comedy', 'thriller', 'sci-fi'];
+  const at = (iso: string) =>
+    resolveActiveTheme(
+      { rotation: { themes, everyDays: 1, shuffle: true } },
+      undefined,
+      new Date(iso)
+    )?.theme;
+
+  it('keeps one theme for the whole period', () => {
+    expect(at('2026-03-10T01:00:00')).toBe(at('2026-03-10T23:00:00'));
+  });
+
+  it('mixes the order and stays within the themes', () => {
+    const picks: string[] = [];
+    for (let d = 1; d <= 28; d++) {
+      picks.push(at(`2026-02-${String(d).padStart(2, '0')}T12:00:00`)!);
+    }
+    expect(new Set(picks).size).toBeGreaterThan(2);
+    expect(picks.every((p) => themes.includes(p))).toBe(true);
+    const inOrder = picks.every(
+      (p, i) =>
+        i === 0 ||
+        themes.indexOf(p) === (themes.indexOf(picks[i - 1]) + 1) % themes.length
+    );
+    expect(inOrder).toBe(false);
+  });
+});

@@ -1388,6 +1388,11 @@ export interface MultiSourceCollectionConfigCreateRequest
 
 /** Theme schedule of a random collection (see server/lib/collections/program) */
 export interface CollectionProgramConfig {
-  rotation?: { themes: string[]; everyDays: number; anchor?: string };
+  rotation?: {
+    themes: string[];
+    everyDays: number;
+    anchor?: string;
+    shuffle?: boolean;
+  };
   events?: { name: string; start: string; end: string; theme: string }[];
 }

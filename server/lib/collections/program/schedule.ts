@@ -25,6 +25,8 @@ export interface ProgramRotation {
   everyDays: number;
   /** ISO date the rotation counts from (defaults to 2026-01-05, a Monday) */
   anchor?: string;
+  /** Pick a random theme each period instead of going in order */
+  shuffle?: boolean;
 }
 
 export interface CollectionProgram {
@@ -127,6 +129,14 @@ export function eventCovers(event: ProgramEvent, day: number): boolean {
   return false;
 }
 
+/** Stable pseudo-random number for a rotation period (same all period long) */
+function periodHash(period: number): number {
+  let h = (period | 0) ^ 0x9e3779b9;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
 export function rotationThemeIndex(
   rotation: ProgramRotation,
   day: number
@@ -136,6 +146,7 @@ export function rotationThemeIndex(
   const every = Math.max(1, Math.floor(rotation.everyDays || 7));
   const period = Math.floor((day - anchorDay) / (every * DAY_MS));
   const n = rotation.themes.length;
+  if (rotation.shuffle) return periodHash(period) % n;
   return ((period % n) + n) % n;
 }
 

@@ -72,6 +72,7 @@ function validateProgram(input: unknown): CollectionProgram | undefined {
         themes,
         everyDays: Math.floor(everyDays),
         ...(r.anchor !== undefined && { anchor: String(r.anchor) }),
+        ...(r.shuffle === true && { shuffle: true }),
       };
     }
   }

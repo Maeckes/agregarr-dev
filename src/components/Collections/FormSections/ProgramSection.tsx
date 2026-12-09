@@ -104,6 +104,7 @@ const ProgramSection = ({
                 rotation: {
                   everyDays: rotation?.everyDays ?? 7,
                   anchor: rotation?.anchor,
+                  shuffle: rotation?.shuffle,
                   themes: e.target.value.split('\n'),
                 },
               })
@@ -133,6 +134,7 @@ const ProgramSection = ({
                   rotation: {
                     themes: rotation?.themes ?? [],
                     anchor: rotation?.anchor,
+                    shuffle: rotation?.shuffle,
                     everyDays: Math.max(1, Number(e.target.value) || 1),
                   },
                 })
@@ -141,6 +143,25 @@ const ProgramSection = ({
             days
           </div>
         </div>
+        <label className="mt-2 flex items-center gap-2 text-sm text-gray-300">
+          <input
+            type="checkbox"
+            className="rounded border-gray-500 bg-gray-700"
+            checked={rotation?.shuffle ?? false}
+            onChange={(e) =>
+              setProgram({
+                ...program,
+                rotation: {
+                  themes: rotation?.themes ?? [],
+                  everyDays: rotation?.everyDays ?? 7,
+                  anchor: rotation?.anchor,
+                  shuffle: e.target.checked || undefined,
+                },
+              })
+            }
+          />
+          Shuffle
+        </label>
       </div>
 
       <div>

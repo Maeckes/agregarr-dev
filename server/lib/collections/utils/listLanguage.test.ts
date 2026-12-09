@@ -30,3 +30,18 @@ describe('isAllowedListTitle', () => {
     expect(isAllowedListTitle(title)).toBe(false);
   });
 });
+
+describe('country cinema lists', () => {
+  it('skips lists about one foreign country', () => {
+    expect(isAllowedListTitle('Top Rated Malaysian Movies')).toBe(false);
+    expect(isAllowedListTitle('Top Rated Indian Shows')).toBe(false);
+    expect(isAllowedListTitle('Best K-Drama of all time')).toBe(false);
+    expect(isAllowedListTitle('French New Wave essentials')).toBe(false);
+  });
+
+  it('keeps English and German lists', () => {
+    expect(isAllowedListTitle('Indiana Jones and friends')).toBe(true);
+    expect(isAllowedListTitle('Best British Crime Shows')).toBe(true);
+    expect(isAllowedListTitle('Deutsche Klassiker')).toBe(true);
+  });
+});

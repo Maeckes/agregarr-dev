@@ -27,6 +27,75 @@ const FOREIGN_WORDS = new Set(
     .split(' ')
 );
 
+const FOREIGN_CINEMA = new RegExp(
+  '\\b(' +
+    [
+      'indian',
+      'bollywood',
+      'tollywood',
+      'kollywood',
+      'tamil',
+      'telugu',
+      'malayalam',
+      'hindi',
+      'kannada',
+      'bengali',
+      'punjabi',
+      'marathi',
+      'pakistani',
+      'bangladeshi',
+      'malaysian',
+      'indonesian',
+      'filipino',
+      'philippine',
+      'thai',
+      'vietnamese',
+      'chinese',
+      'taiwanese',
+      'cantonese',
+      'mandarin',
+      'korean',
+      'k-?drama',
+      'japanese',
+      'turkish',
+      'iranian',
+      'persian',
+      'arabic',
+      'egyptian',
+      'nigerian',
+      'nollywood',
+      'brazilian',
+      'mexican',
+      'argentin(?:e|ian)',
+      'colombian',
+      'chilean',
+      'peruvian',
+      'latin american',
+      'spanish',
+      'french',
+      'italian',
+      'portuguese',
+      'dutch',
+      'polish',
+      'russian',
+      'ukrainian',
+      'czech',
+      'hungarian',
+      'romanian',
+      'greek',
+      'swedish',
+      'danish',
+      'norwegian',
+      'finnish',
+      'icelandic',
+      'nordic',
+      'scandinavian',
+      'israeli',
+    ].join('|') +
+    ')\\b(?! (?:remakes?|setting|food|cuisine))',
+  'i'
+);
+
 export function isAllowedListTitle(title: string): boolean {
   const text = title.normalize('NFC').toLowerCase();
 
@@ -45,6 +114,10 @@ export function isAllowedListTitle(title: string): boolean {
   const accented = (text.match(/[À-ÖØ-öø-ɏ]/g) ?? []).filter(
     (c) => !'äöüß'.includes(c)
   ).length;
+
+  // Lists about one country's output ("Top Rated Malaysian Movies") are
+  // mostly titles in other languages, even when the list name is English
+  if (FOREIGN_CINEMA.test(text)) return false;
 
   if (foreign >= 2 && foreign > allowed) return false;
   if (foreign >= 1 && allowed === 0 && accented > 0) return false;
