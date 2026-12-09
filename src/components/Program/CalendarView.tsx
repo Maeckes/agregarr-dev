@@ -50,19 +50,21 @@ const CalendarView = ({
       new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12)
   );
 
-  const rows = collections
-    .map((c, i) => ({ c, color: rowColor(i) }))
-    .filter(({ c }) => !isOff(c));
+  const all = collections.map((c, i) => ({ c, color: rowColor(i) }));
+  const rows = all.filter(({ c }) => !isOff(c));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {rows.map(({ c, color }) => (
+        {all.map(({ c, color }) => (
           <button
             key={c.id}
             type="button"
             onClick={() => onRow(c)}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-gray-200 hover:bg-stone-800"
+            title={isOff(c) ? 'Off' : undefined}
+            className={`flex items-center gap-2 rounded-md px-2 py-1 text-sm text-gray-200 hover:bg-stone-800 ${
+              isOff(c) ? 'line-through opacity-40' : ''
+            }`}
           >
             <span
               className="h-2.5 w-2.5 rounded-full"

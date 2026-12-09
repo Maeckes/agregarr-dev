@@ -36,9 +36,11 @@ interface ConfigLike {
   randomTheme?: string;
   program?: CollectionProgram;
   isActive?: boolean;
+  template?: string;
   timeRestriction?: {
     alwaysActive?: boolean;
     weeklySchedule?: Record<string, boolean>;
+    [key: string]: unknown;
   };
 }
 
@@ -185,6 +187,8 @@ function summary(c: ConfigLike) {
     type: c.type,
     libraryName: c.libraryName,
     weekdays: activeWeekdays(c),
+    title:
+      c.template === 'DYNAMIC_RANDOM_TITLE' ? '' : c.template || c.name || '',
     randomTheme: c.randomTheme ?? '',
     program: c.program ?? {},
     eventOnly: isEventOnlyProgram(c.program, c.randomTheme),
@@ -211,6 +215,50 @@ function applyUpdate(
   }
   if (body.program !== undefined) {
     updated.program = validateProgram(body.program) ?? {};
+  }
+  if (body.title !== undefined) {
+    const title = String(body.title ?? '').trim();
+    if (title) {
+      updated.template = title;
+      updated.name = title;
+    } else {
+      updated.template = 'DYNAMIC_RANDOM_TITLE';
+    }
+  }
+  if (body.weekdays !== undefined) {
+    const days = body.weekdays;
+    if (days === null) {
+      updated.timeRestriction = {
+        ...(updated.timeRestriction ?? {}),
+        alwaysActive: true,
+      };
+    } else if (
+      Array.isArray(days) &&
+      days.length === 7 &&
+      days.every((d) => typeof d === 'boolean')
+    ) {
+      const previous = updated.timeRestriction ?? {};
+      updated.timeRestriction = {
+        ...previous,
+        alwaysActive: false,
+        weeklySchedule: Object.fromEntries(
+          WEEKDAYS.map((d, i) => [d, days[i] as boolean])
+        ),
+        // Hidden on days it is off, unless configured otherwise before
+        ...(previous.inactiveVisibilityConfig === undefined &&
+          previous.removeFromPlexWhenInactive === undefined && {
+            inactiveVisibilityConfig: {
+              usersHome: false,
+              serverOwnerHome: false,
+              libraryRecommended: false,
+            },
+          }),
+      };
+    } else {
+      throw new ProgramValidationError(
+        'weekdays must be null or 7 booleans (Sunday first)'
+      );
+    }
   }
   configs[index] = updated;
   return summary(updated);

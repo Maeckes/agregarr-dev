@@ -123,3 +123,27 @@ describe('program API', () => {
     expect(state.saves).toBe(0);
   });
 });
+
+describe('row settings from the program page', () => {
+  it('sets title and weekdays, and clears them again', async () => {
+    const days = [true, false, false, false, false, true, true];
+    const res = await axios.put(`${base}/a`, {
+      title: 'Genre: {theme}',
+      weekdays: days,
+    });
+    expect(res.data.title).toBe('Genre: {theme}');
+    expect(res.data.weekdays).toEqual(days);
+    expect(state.configs[0].template).toBe('Genre: {theme}');
+
+    const cleared = await axios.put(`${base}/a`, { title: '', weekdays: null });
+    expect(cleared.data.title).toBe('');
+    expect(cleared.data.weekdays).toBeNull();
+    expect(state.configs[0].template).toBe('DYNAMIC_RANDOM_TITLE');
+  });
+
+  it('rejects malformed weekdays', async () => {
+    await expect(
+      axios.put(`${base}/a`, { weekdays: [true] })
+    ).rejects.toMatchObject({ response: { status: 400 } });
+  });
+});

@@ -12,6 +12,8 @@ export interface ProgramCollection {
   id: string;
   name: string;
   displayName?: string;
+  /** '' = named after the list it shows */
+  title?: string;
   type: string;
   libraryName?: string;
   randomTheme: string;
