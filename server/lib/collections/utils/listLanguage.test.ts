@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedListTitle } from './listLanguage';
+import { isAllowedListTitle, isChartListTitle } from './listLanguage';
 
 describe('isAllowedListTitle', () => {
   it.each([
@@ -43,5 +43,36 @@ describe('country cinema lists', () => {
     expect(isAllowedListTitle('Indiana Jones and friends')).toBe(true);
     expect(isAllowedListTitle('Best British Crime Shows')).toBe(true);
     expect(isAllowedListTitle('Deutsche Klassiker')).toBe(true);
+  });
+});
+
+describe('ranking lists', () => {
+  it.each([
+    "BFI: 2012 Director's top 100 films",
+    'The New York Times 100 Best Movies of the 21st Century',
+    'IMDb Top 250',
+    'Top 250 Films with the Most Fans',
+    'Best Movies of All Time',
+    'Sight and Sound 2022',
+    'Die besten Filme aller Zeiten',
+    '1001 movies you must see before you die',
+    'Top Rated New Series',
+    'Top Rated TV Series of the Last 10 Years',
+    '2024 ranked',
+  ])('skips %s', (title) => {
+    expect(isChartListTitle(title)).toBe(true);
+  });
+
+  it.each([
+    'for when you want to feel something',
+    'Good Films, 90 Minutes or Less',
+    'Sundance 2024',
+    'Befriending the lyrical loneliness',
+    'Robert De Niro essentials',
+    'oscar winners',
+    'Mindfuck Movies',
+    'Based on a True Story',
+  ])('keeps %s', (title) => {
+    expect(isChartListTitle(title)).toBe(false);
   });
 });
