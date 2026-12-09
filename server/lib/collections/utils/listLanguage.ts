@@ -132,8 +132,17 @@ const CHART_TITLE =
 // Rankings and canons ("Top 100", "Sight & Sound", "NYT 100 Best"): they
 // overlap heavily, so random rows would keep showing the same classics
 const RANKING_TITLE =
-  /\b(top ?\d{2,4}|\d{2,4} (best|greatest|essential|must)|(best|greatest) (films?|movies?|shows?|series|tv)\b.{0,25}\b(ever|of all|of the (\d{2}(st|nd|rd|th) )?century)|of all[- ]time|all[- ]time|aller zeiten|sight (and|&) sound|afi|bfi|imdb|rotten tomatoes|metacritic|criterion|canon|1001|directors?'?s? (top|poll)|critics'? (top|poll)|nyt|new york times|guardian|rolling stone|letterboxd top|official top|top[- ]rated|highest[- ]rated|best new|new (series|shows?|movies?|films?|tv)|last \d+ years|ranked|must[- ]see|they shoot pictures)\b/i;
+  /\b(top ?\d{2,4}|\d{2,4} (best|greatest|essential|must)|(best|greatest) (films?|movies?|shows?|series|tv)\b.{0,25}\b(ever|of all|of the (\d{2}(st|nd|rd|th) )?century)|of all[- ]time|all[- ]time|aller zeiten|sight (and|&) sound|afi|bfi|imdb|rotten ?tomatoes|metacritic|criterion|canon|1001|directors?'?s? (top|poll)|critics'? (top|poll)|nyt|new york times|guardian|rolling stone|letterboxd top|official top|top[- ]rated|highest[- ]rated|best new|new (series|shows?|movies?|films?|tv)|last \d+ years|ranked|must[- ]see|they shoot pictures)\b/i;
+
+// Generic catalogs ("Top Movies", "Netflix Shows", "Disney+ Movies"): no
+// theme, just whatever a service or site has
+const CATALOG_TITLE =
+  /^\s*(top|best|netflix|hbo|max|disney\+?|amazon( prime)?|prime( video)?|hulu|bbc|apple tv\+?|paramount\+?|peacock|showtime|starz)\s+(originals?\s+)?(movies?|films?|shows?|series|tv shows?)\s*$/i;
 
 export function isChartListTitle(title: string): boolean {
-  return CHART_TITLE.test(title) || RANKING_TITLE.test(title);
+  return (
+    CHART_TITLE.test(title) ||
+    RANKING_TITLE.test(title) ||
+    CATALOG_TITLE.test(title)
+  );
 }

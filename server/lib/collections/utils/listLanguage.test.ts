@@ -59,6 +59,11 @@ describe('ranking lists', () => {
     'Top Rated New Series',
     'Top Rated TV Series of the Last 10 Years',
     '2024 ranked',
+    '100% on RottenTomatoes.com',
+    'Top Movies',
+    'Netflix Shows',
+    'Disney+ Movies',
+    'Amazon Prime Movies',
   ])('skips %s', (title) => {
     expect(isChartListTitle(title)).toBe(true);
   });
@@ -72,6 +77,9 @@ describe('ranking lists', () => {
     'oscar winners',
     'Mindfuck Movies',
     'Based on a True Story',
+    'Sci-Fi Shows',
+    'Crime Shows',
+    'Netflix and chill comfort movies',
   ])('keeps %s', (title) => {
     expect(isChartListTitle(title)).toBe(false);
   });
