@@ -163,6 +163,9 @@ export const saveIndividualConfigs = async (
         ...(collectionConfig.randomListCooldownDays !== undefined && {
           randomListCooldownDays: collectionConfig.randomListCooldownDays,
         }),
+        ...(collectionConfig.minLibraryItems !== undefined && {
+          minLibraryItems: collectionConfig.minLibraryItems,
+        }),
         ...(collectionConfig.randomTheme !== undefined && {
           randomTheme: collectionConfig.randomTheme,
         }),

@@ -589,6 +589,7 @@ const CollectionSettings = ({
           customTVTemplate: config.customTVTemplate,
           dynamicTitlePrefix: config.dynamicTitlePrefix,
           randomListCooldownDays: config.randomListCooldownDays,
+          minLibraryItems: config.minLibraryItems,
           randomTheme: config.randomTheme,
           program: config.program,
           visibilityConfig: config.visibilityConfig,

@@ -39,6 +39,7 @@ const portableFields = [
   'customTVTemplate',
   'dynamicTitlePrefix',
   'randomListCooldownDays',
+  'minLibraryItems',
   'randomTheme',
   'ownLists',
   'ownListsOnly',

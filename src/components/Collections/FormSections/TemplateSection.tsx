@@ -247,6 +247,25 @@ const TemplateSection = ({
           </div>
         )}
 
+      {/* Lists with too few library films are skipped */}
+      {values.subtype === 'random' && values.type === 'letterboxd' && (
+        <div className="mt-4">
+          <label htmlFor="minLibraryItems" className="text-label">
+            Min. titles in your library
+          </label>
+          <div className="form-input-field mt-1">
+            <Field
+              type="number"
+              min={0}
+              id="minLibraryItems"
+              name="minLibraryItems"
+              placeholder="10"
+              onChange={handleChange}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Themes and program (Letterboxd and MDBList random lists) */}
       {values.subtype === 'random' &&
         ['letterboxd', 'mdblist'].includes(values.type ?? '') && (

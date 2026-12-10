@@ -48,6 +48,9 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
   private tmdbClient: TmdbAPI;
   private lastFetchedHtml = '';
   private dynamicRandomTitle: string | null = null;
+  /** Redraws in this sync because a list had too few library films */
+  private randomRedraws = 0;
+  private static readonly MAX_RANDOM_REDRAWS = 2;
 
   constructor() {
     super('letterboxd');
@@ -154,7 +157,7 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
       });
 
       // Fetch all pages to get the complete list
-      const letterboxdData: LetterboxdListItem[] = [];
+      let letterboxdData: LetterboxdListItem[] = [];
       let currentPage = 1;
       let totalFetched = 0;
       const maxPages = 15; // Safety limit (1001 movies ÷ 100 per page ≈ 11 pages)
@@ -165,6 +168,17 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         config.subtype === 'random'
           ? Math.max(300, (config.maxItems > 0 ? config.maxItems : 0) * 3)
           : Infinity;
+
+      // Random rows only need enough films that are in the library
+      const libraryIndex =
+        config.subtype === 'random' && config.maxItems > 0
+          ? this.buildLibraryIndex(libraryCache, getCollectionMediaType(config))
+          : null;
+      const libraryNeed =
+        libraryIndex && libraryIndex.ids.size > 0
+          ? Math.ceil(config.maxItems * 1.5) + 5
+          : Infinity;
+      let titleHits = 0;
 
       while (totalFetched < 9999 && currentPage <= maxPages) {
         // Ensure URL ends with / for proper pagination
@@ -241,6 +255,19 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
 
         currentPage++;
 
+        if (libraryIndex) {
+          titleHits += pageData.filter((i) => libraryIndex.hasTitle(i)).length;
+          if (titleHits >= libraryNeed) {
+            logger.info(
+              `Random list: ${titleHits} library titles on ${
+                currentPage - 1
+              } pages, enough to fill the collection`,
+              { label: 'Letterboxd Collections', configName: config.name }
+            );
+            break;
+          }
+        }
+
         if (totalFetched >= randomItemTarget) {
           logger.info(
             `Random list: ${totalFetched} items fetched, enough to fill the collection`,
@@ -315,197 +342,77 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         );
       }
 
-      // Phase 1: TMDB search with exact year — confident if title matches exactly
-      logger.info(`Phase 1: TMDB search for ${uncachedItems.length} items`, {
-        label: 'Letterboxd Collections',
-        configName: config.name,
-        itemCount: uncachedItems.length,
-      });
-      const { confident: searchResults, uncertain: uncertainItems } =
-        await this.resolveViaTmdbSearch(uncachedItems, config.name);
-
-      logger.info(
-        `Phase 1 complete: ${searchResults.size} confident, ${uncertainItems.length} need film page`,
-        {
-          label: 'Letterboxd Collections',
-          configName: config.name,
-          confident: searchResults.size,
-          uncertain: uncertainItems.length,
-        }
-      );
-
-      // Phase 2: For uncertain items, scrape film pages with a single shared browser
-      let filmPageResults = new Map<
-        string,
-        { tmdbId: number; mediaType: 'movie' | 'tv' }
-      >();
-      // Random lists change often: a film page per item costs minutes through
-      // the Cloudflare solver, the scored search below finds nearly all of them
-      if (uncertainItems.length > 0 && config.subtype !== 'random') {
-        logger.info(
-          `Phase 2: Scraping ${uncertainItems.length} film pages for uncertain items`,
-          {
-            label: 'Letterboxd Collections',
-            configName: config.name,
-            itemCount: uncertainItems.length,
-          }
-        );
-        filmPageResults = await this.resolveViaFilmPages(uncertainItems);
-        logger.info(
-          `Phase 2 complete: ${filmPageResults.size}/${uncertainItems.length} resolved via film pages`,
-          {
-            label: 'Letterboxd Collections',
-            configName: config.name,
-            filmPageHits: filmPageResults.size,
-            stillUncertain: uncertainItems.length - filmPageResults.size,
-          }
-        );
-      }
-
-      // Phase 3: Scored ±1 year TMDB search for anything still unresolved
+      // Random rows only need enough films that are in the library: stop
+      // resolving once there are enough (libraryIndex, see above)
       const resolvedMap = new Map<
         string,
         { tmdbId: number; mediaType: 'movie' | 'tv' }
       >();
       const phase3Scores = new Map<string, number>();
-      for (const [url, result] of searchResults) {
-        resolvedMap.set(url, result);
-      }
-      for (const [url, result] of filmPageResults) {
-        if (!resolvedMap.has(url)) {
-          resolvedMap.set(url, result);
+      let phase1Count = 0;
+      let phase2Count = 0;
+      const addResolution = (
+        r: Awaited<ReturnType<LetterboxdCollectionSync['resolveUncached']>>
+      ) => {
+        r.resolvedMap.forEach((v, k) => resolvedMap.set(k, v));
+        r.phase3Scores.forEach((v, k) => phase3Scores.set(k, v));
+        phase1Count += r.phase1;
+        phase2Count += r.phase2;
+      };
+
+      if (libraryIndex && libraryNeed !== Infinity) {
+        const need = libraryNeed;
+        const inLibrary = (r?: {
+          tmdbId: number | null;
+          mediaType: string | null;
+        }) =>
+          !!r &&
+          r.tmdbId !== null &&
+          r.mediaType === libraryIndex.mediaType &&
+          libraryIndex.ids.has(r.tmdbId);
+        let hits = letterboxdData.filter((item) =>
+          inLibrary(
+            cacheMap.get(
+              TmdbResolutionCacheService.makeLookupKey(item.title, item.year)
+            )
+          )
+        ).length;
+        // Titles that match the library go first; the rest may still be
+        // library films under a localized Plex title
+        const likely = uncachedItems.filter((i) => libraryIndex.hasTitle(i));
+        const others = uncachedItems.filter((i) => !libraryIndex.hasTitle(i));
+        const ordered = [...likely, ...others];
+        const processed = new Set<string>();
+        const CHUNK = 40;
+        for (let i = 0; i < ordered.length && hits < need; i += CHUNK) {
+          const chunk = ordered.slice(i, i + CHUNK);
+          const r = await this.resolveUncached(chunk, config);
+          addResolution(r);
+          chunk.forEach((c) => processed.add(c.letterboxdUrl));
+          r.resolvedMap.forEach((v) => {
+            if (inLibrary(v)) hits++;
+          });
         }
-      }
-
-      const phase3Items = uncertainItems.filter(
-        (item) => !resolvedMap.has(item.letterboxdUrl)
-      );
-
-      if (phase3Items.length > 0) {
+        const skipped = uncachedItems.length - processed.size;
+        if (skipped > 0) {
+          // Unresolved items are left out, not cached as "not found"
+          letterboxdData = letterboxdData.filter(
+            (item) =>
+              processed.has(item.letterboxdUrl) || !uncachedItems.includes(item)
+          );
+        }
         logger.info(
-          `Phase 3: Scored TMDB search for ${phase3Items.length} remaining items`,
+          `Library first: ${hits} library films found, ${skipped} list items not looked up`,
           {
             label: 'Letterboxd Collections',
             configName: config.name,
-            itemCount: phase3Items.length,
+            likelyByTitle: likely.length,
+            resolved: processed.size,
+            skipped,
           }
         );
-
-        const batchSize = 20;
-        for (let i = 0; i < phase3Items.length; i += batchSize) {
-          const batch = phase3Items.slice(i, i + batchSize);
-          const batchPromises = batch.map(async (item) => {
-            try {
-              const [
-                movieYear,
-                movieYearMinus,
-                movieYearPlus,
-                tvYear,
-                tvYearMinus,
-                tvYearPlus,
-              ] = await Promise.all([
-                this.tmdbClient.searchMovies({
-                  query: item.title,
-                  year: item.year,
-                }),
-                this.tmdbClient.searchMovies({
-                  query: item.title,
-                  year: item.year - 1,
-                }),
-                this.tmdbClient.searchMovies({
-                  query: item.title,
-                  year: item.year + 1,
-                }),
-                this.tmdbClient.searchTvShows({
-                  query: item.title,
-                  year: item.year,
-                }),
-                this.tmdbClient.searchTvShows({
-                  query: item.title,
-                  year: item.year - 1,
-                }),
-                this.tmdbClient.searchTvShows({
-                  query: item.title,
-                  year: item.year + 1,
-                }),
-              ]);
-
-              const allMovies = [
-                ...movieYear.results,
-                ...movieYearMinus.results,
-                ...movieYearPlus.results,
-              ];
-              const allTv = [
-                ...tvYear.results,
-                ...tvYearMinus.results,
-                ...tvYearPlus.results,
-              ];
-
-              const seenIds = new Set<number>();
-              const mediaResults: (TmdbMovieResult | TmdbTvResult)[] = [];
-
-              for (const r of allMovies) {
-                if (!seenIds.has(r.id)) {
-                  seenIds.add(r.id);
-                  mediaResults.push({ ...r, media_type: 'movie' as const });
-                }
-              }
-              for (const r of allTv) {
-                if (!seenIds.has(r.id)) {
-                  seenIds.add(r.id);
-                  mediaResults.push({ ...r, media_type: 'tv' as const });
-                }
-              }
-
-              if (mediaResults.length > 0) {
-                const bestMatch = this.findBestTmdbMatch(
-                  mediaResults,
-                  item.title,
-                  item.year
-                );
-                if (bestMatch) {
-                  return {
-                    url: item.letterboxdUrl,
-                    result: {
-                      tmdbId: bestMatch.result.id,
-                      mediaType: bestMatch.result.media_type,
-                    },
-                    score: bestMatch.score,
-                  };
-                }
-              }
-
-              logger.warn(
-                `No TMDB match found for: ${item.title} (${item.year})`,
-                {
-                  label: 'Letterboxd Collections',
-                  configName: config.name,
-                  itemTitle: item.title,
-                  itemYear: item.year,
-                }
-              );
-              return null;
-            } catch (error) {
-              logger.warn(`Error in phase 3 search for ${item.title}:`, {
-                label: 'Letterboxd Collections',
-                configName: config.name,
-                error: error instanceof Error ? error.message : 'Unknown error',
-                itemTitle: item.title,
-              });
-              return null;
-            }
-          });
-
-          const batchResults = await Promise.all(batchPromises);
-          for (const res of batchResults) {
-            if (res) {
-              resolvedMap.set(res.url, res.result);
-              if (res.score !== undefined) {
-                phase3Scores.set(res.url, res.score);
-              }
-            }
-          }
-        }
+      } else {
+        addResolution(await this.resolveUncached(uncachedItems, config));
       }
 
       // Add cached items to resolvedMap
@@ -587,15 +494,47 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
           resolvedItems: sourceData.length,
           totalItems: letterboxdData.length,
           cacheHits: cacheInserted,
-          phase1: searchResults.size,
-          phase2: filmPageResults.size,
-          phase3:
-            resolvedMap.size -
-            searchResults.size -
-            filmPageResults.size -
-            cacheInserted,
+          phase1: phase1Count,
+          phase2: phase2Count,
+          phase3: resolvedMap.size - phase1Count - phase2Count - cacheInserted,
         }
       );
+
+      // A random list with only a handful of library films makes a thin row:
+      // draw another (the rejected one is cooling down in the row's history)
+      if (libraryIndex && libraryNeed !== Infinity) {
+        const minSetting = config.minLibraryItems as unknown;
+        const minItems = Math.min(
+          typeof minSetting === 'number' && minSetting >= 0 ? minSetting : 10,
+          config.maxItems
+        );
+        const libraryFilms = sourceData.filter(
+          (d) =>
+            d.mediaType === libraryIndex.mediaType &&
+            libraryIndex.ids.has(d.tmdbId)
+        ).length;
+        if (
+          libraryFilms < minItems &&
+          this.randomRedraws < LetterboxdCollectionSync.MAX_RANDOM_REDRAWS
+        ) {
+          logger.info(
+            `Random list has only ${libraryFilms} library films (min ${minItems}), drawing another`,
+            {
+              label: 'Letterboxd Collections',
+              configName: config.name,
+              url: listUrl,
+            }
+          );
+          // Draw even if the row is off today
+          RandomListManager.requestDraw(config.id);
+          this.randomRedraws++;
+          try {
+            return await this.fetchSourceData(config, options, libraryCache);
+          } finally {
+            this.randomRedraws--;
+          }
+        }
+      }
 
       return sourceData;
     } catch (error) {
@@ -1234,6 +1173,253 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
     }
 
     return null;
+  }
+
+  /** Phases 1-3: TMDB search, film pages, scored ±1 year search */
+  private async resolveUncached(
+    uncachedItems: LetterboxdListItem[],
+    config: CollectionConfig
+  ): Promise<{
+    resolvedMap: Map<string, { tmdbId: number; mediaType: 'movie' | 'tv' }>;
+    phase3Scores: Map<string, number>;
+    phase1: number;
+    phase2: number;
+  }> {
+    // Phase 1: TMDB search with exact year — confident if title matches exactly
+    logger.info(`Phase 1: TMDB search for ${uncachedItems.length} items`, {
+      label: 'Letterboxd Collections',
+      configName: config.name,
+      itemCount: uncachedItems.length,
+    });
+    const { confident: searchResults, uncertain: uncertainItems } =
+      await this.resolveViaTmdbSearch(uncachedItems, config.name);
+
+    logger.info(
+      `Phase 1 complete: ${searchResults.size} confident, ${uncertainItems.length} need film page`,
+      {
+        label: 'Letterboxd Collections',
+        configName: config.name,
+        confident: searchResults.size,
+        uncertain: uncertainItems.length,
+      }
+    );
+
+    // Phase 2: For uncertain items, scrape film pages with a single shared browser
+    let filmPageResults = new Map<
+      string,
+      { tmdbId: number; mediaType: 'movie' | 'tv' }
+    >();
+    // Random lists change often: a film page per item costs minutes through
+    // the Cloudflare solver, the scored search below finds nearly all of them
+    if (uncertainItems.length > 0 && config.subtype !== 'random') {
+      logger.info(
+        `Phase 2: Scraping ${uncertainItems.length} film pages for uncertain items`,
+        {
+          label: 'Letterboxd Collections',
+          configName: config.name,
+          itemCount: uncertainItems.length,
+        }
+      );
+      filmPageResults = await this.resolveViaFilmPages(uncertainItems);
+      logger.info(
+        `Phase 2 complete: ${filmPageResults.size}/${uncertainItems.length} resolved via film pages`,
+        {
+          label: 'Letterboxd Collections',
+          configName: config.name,
+          filmPageHits: filmPageResults.size,
+          stillUncertain: uncertainItems.length - filmPageResults.size,
+        }
+      );
+    }
+
+    // Phase 3: Scored ±1 year TMDB search for anything still unresolved
+    const resolvedMap = new Map<
+      string,
+      { tmdbId: number; mediaType: 'movie' | 'tv' }
+    >();
+    const phase3Scores = new Map<string, number>();
+    for (const [url, result] of searchResults) {
+      resolvedMap.set(url, result);
+    }
+    for (const [url, result] of filmPageResults) {
+      if (!resolvedMap.has(url)) {
+        resolvedMap.set(url, result);
+      }
+    }
+
+    const phase3Items = uncertainItems.filter(
+      (item) => !resolvedMap.has(item.letterboxdUrl)
+    );
+
+    if (phase3Items.length > 0) {
+      logger.info(
+        `Phase 3: Scored TMDB search for ${phase3Items.length} remaining items`,
+        {
+          label: 'Letterboxd Collections',
+          configName: config.name,
+          itemCount: phase3Items.length,
+        }
+      );
+
+      const batchSize = 20;
+      for (let i = 0; i < phase3Items.length; i += batchSize) {
+        const batch = phase3Items.slice(i, i + batchSize);
+        const batchPromises = batch.map(async (item) => {
+          try {
+            const [
+              movieYear,
+              movieYearMinus,
+              movieYearPlus,
+              tvYear,
+              tvYearMinus,
+              tvYearPlus,
+            ] = await Promise.all([
+              this.tmdbClient.searchMovies({
+                query: item.title,
+                year: item.year,
+              }),
+              this.tmdbClient.searchMovies({
+                query: item.title,
+                year: item.year - 1,
+              }),
+              this.tmdbClient.searchMovies({
+                query: item.title,
+                year: item.year + 1,
+              }),
+              this.tmdbClient.searchTvShows({
+                query: item.title,
+                year: item.year,
+              }),
+              this.tmdbClient.searchTvShows({
+                query: item.title,
+                year: item.year - 1,
+              }),
+              this.tmdbClient.searchTvShows({
+                query: item.title,
+                year: item.year + 1,
+              }),
+            ]);
+
+            const allMovies = [
+              ...movieYear.results,
+              ...movieYearMinus.results,
+              ...movieYearPlus.results,
+            ];
+            const allTv = [
+              ...tvYear.results,
+              ...tvYearMinus.results,
+              ...tvYearPlus.results,
+            ];
+
+            const seenIds = new Set<number>();
+            const mediaResults: (TmdbMovieResult | TmdbTvResult)[] = [];
+
+            for (const r of allMovies) {
+              if (!seenIds.has(r.id)) {
+                seenIds.add(r.id);
+                mediaResults.push({ ...r, media_type: 'movie' as const });
+              }
+            }
+            for (const r of allTv) {
+              if (!seenIds.has(r.id)) {
+                seenIds.add(r.id);
+                mediaResults.push({ ...r, media_type: 'tv' as const });
+              }
+            }
+
+            if (mediaResults.length > 0) {
+              const bestMatch = this.findBestTmdbMatch(
+                mediaResults,
+                item.title,
+                item.year
+              );
+              if (bestMatch) {
+                return {
+                  url: item.letterboxdUrl,
+                  result: {
+                    tmdbId: bestMatch.result.id,
+                    mediaType: bestMatch.result.media_type,
+                  },
+                  score: bestMatch.score,
+                };
+              }
+            }
+
+            logger.warn(
+              `No TMDB match found for: ${item.title} (${item.year})`,
+              {
+                label: 'Letterboxd Collections',
+                configName: config.name,
+                itemTitle: item.title,
+                itemYear: item.year,
+              }
+            );
+            return null;
+          } catch (error) {
+            logger.warn(`Error in phase 3 search for ${item.title}:`, {
+              label: 'Letterboxd Collections',
+              configName: config.name,
+              error: error instanceof Error ? error.message : 'Unknown error',
+              itemTitle: item.title,
+            });
+            return null;
+          }
+        });
+
+        const batchResults = await Promise.all(batchPromises);
+        for (const res of batchResults) {
+          if (res) {
+            resolvedMap.set(res.url, res.result);
+            if (res.score !== undefined) {
+              phase3Scores.set(res.url, res.score);
+            }
+          }
+        }
+      }
+    }
+    return {
+      resolvedMap,
+      phase3Scores,
+      phase1: searchResults.size,
+      phase2: filmPageResults.size,
+    };
+  }
+
+  /** Library films of the row's media type: TMDB ids and title + year */
+  private buildLibraryIndex(
+    libraryCache: LibraryItemsCache | undefined,
+    mediaType: 'movie' | 'tv'
+  ) {
+    const ids = new Set<number>();
+    const titles = new Set<string>();
+    const plexType = mediaType === 'tv' ? 'show' : 'movie';
+    const norm = (t: string) =>
+      t
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/&/g, 'and')
+        .replace(/[^a-z0-9]+/g, '');
+    for (const items of Object.values(libraryCache ?? {})) {
+      for (const item of items) {
+        if (item.type && item.type !== plexType) continue;
+        const tmdb = item.Guid?.find((g) => g.id?.startsWith('tmdb://'));
+        const id = tmdb ? Number(tmdb.id.slice('tmdb://'.length)) : NaN;
+        if (!isNaN(id)) ids.add(id);
+        if (item.releaseDate) {
+          const year = new Date(item.releaseDate * 1000).getUTCFullYear();
+          titles.add(`${norm(item.title)}|${year}`);
+        }
+      }
+    }
+    return {
+      ids,
+      mediaType,
+      hasTitle: (i: LetterboxdListItem) =>
+        [i.year - 1, i.year, i.year + 1].some((y) =>
+          titles.has(`${norm(i.title)}|${y}`)
+        ),
+    };
   }
 
   /**
