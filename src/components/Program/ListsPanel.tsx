@@ -9,6 +9,7 @@ import type { FoundList, OwnList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import {
   ArrowTopRightOnSquareIcon,
+  PlayIcon,
   PlusIcon,
   StarIcon,
   XMarkIcon,
@@ -154,12 +155,15 @@ export const FoundRow = ({
   blockTitle = 'Never show this list',
   onRetag,
   onBlock,
+  onShowNow,
 }: {
   list: FoundList;
   badge?: string;
   blockTitle?: string;
   onRetag: (tags: string[]) => void;
   onBlock: () => void;
+  /** Show this list in the row now (until the next change) */
+  onShowNow?: () => void;
 }) => {
   const [editing, setEditing] = useState<string[] | null>(null);
   const [over, setOver] = useState(false);
@@ -282,6 +286,17 @@ export const FoundRow = ({
             </span>
           )}
         </button>
+        {onShowNow && (
+          <button
+            type="button"
+            aria-label="Show now"
+            title="Show now"
+            onClick={onShowNow}
+            className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
+          >
+            <PlayIcon className="h-4 w-4" />
+          </button>
+        )}
         {keepable && (
           <button
             type="button"
@@ -350,6 +365,7 @@ interface ListsPanelProps {
   /** The row's own lists, shown first in the same list */
   own?: OwnList[];
   onOwnChange?: (own: OwnList[]) => void;
+  onShowNow?: (url: string) => void;
   /** Older per-row blocks */
   rowBlocked?: string[];
   onAllowRow?: (url: string) => void;
@@ -365,6 +381,7 @@ const ListsPanel = ({
   onAllowRow,
   own = [],
   onOwnChange,
+  onShowNow,
 }: ListsPanelProps) => {
   const { addToast } = useToasts();
   const ownRef = useRef(own);
@@ -602,6 +619,7 @@ const ListsPanel = ({
                   onOwnChange?.(updated);
                 }}
                 onBlock={() => onOwnChange?.(own.filter((_, j) => j !== i))}
+                onShowNow={onShowNow && (() => onShowNow(l.url))}
               />
             ))}
             {showFound && !found && (
@@ -618,6 +636,7 @@ const ListsPanel = ({
                 list={l}
                 onRetag={(next) => retag(l, next)}
                 onBlock={() => block(l)}
+                onShowNow={onShowNow && (() => onShowNow(l.url))}
               />
             ))}
           </div>

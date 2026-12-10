@@ -4,9 +4,12 @@ import {
   easterSunday,
   isProgramOffAir,
   listInSeason,
+  localDay,
   parseListWhen,
   resolveActiveTheme,
   resolveDaySpec,
+  rotationPeriod,
+  rotationThemeIndex,
   seasonFromTitle,
   themeTags,
 } from './schedule';
@@ -232,5 +235,24 @@ describe('list seasons', () => {
       false
     );
     expect(parseListWhen('nonsense')).toBeNull();
+  });
+});
+
+describe('rotation picked by hand', () => {
+  const rotation = {
+    themes: ['a', 'b', 'c'],
+    everyDays: 7,
+    anchor: '2026-01-05',
+  };
+  const day = localDay(new Date(2026, 11, 10));
+
+  it('plays the picked theme for the current period only', () => {
+    const period = rotationPeriod(rotation, day);
+    const picked = { ...rotation, current: { theme: 'c', period } };
+    expect(rotation.themes[rotationThemeIndex(picked, day)]).toBe('c');
+    const nextWeek = day + 7 * 24 * 60 * 60 * 1000;
+    expect(rotationThemeIndex(picked, nextWeek)).toBe(
+      rotationThemeIndex(rotation, nextWeek)
+    );
   });
 });

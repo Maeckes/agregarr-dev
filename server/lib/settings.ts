@@ -116,6 +116,7 @@ export interface CollectionConfig {
   readonly ownLists?: RandomOwnList[]; // Random lists: lists the user added, with optional tags
   readonly programLabel?: string; // Program page: the user's own name for the row
   readonly ownListsOnly?: boolean;
+  readonly nextRandomUrl?: string; // Random lists: list picked by hand for the next draw
   readonly favoriteShare?: number; // Random lists: % of draws preferring custom and starred lists (default 33) // Random lists: draw only from ownLists
   readonly blockedLists?: string[]; // Random lists: never draw these URLs
   readonly lastRandomTitle?: string; // Random lists: title of the list shown now

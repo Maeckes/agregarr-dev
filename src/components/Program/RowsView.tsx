@@ -15,6 +15,10 @@ import {
   ArrowTopRightOnSquareIcon,
   PencilIcon,
 } from '@heroicons/react/24/outline';
+import {
+  localDay,
+  rotationPeriod,
+} from '@server/lib/collections/program/schedule';
 import axios from 'axios';
 import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
@@ -63,6 +67,40 @@ const RowsView = ({
   const libraries = Array.from(
     new Set(shown.map(({ c }) => c.libraryName ?? ''))
   );
+
+  /** The rotation theme a tag chip belongs to, if it can be played now */
+  const rotationTheme = (c: ProgramCollection, t: string) =>
+    c.program?.rotation?.themes.find((th) =>
+      rowTags({ ...c, randomTheme: th, program: {} }).includes(t)
+    );
+
+  /** Make a rotation theme the current one until the next change */
+  const playTheme = async (c: ProgramCollection, theme: string) => {
+    const rotation = c.program?.rotation;
+    if (!rotation) return;
+    try {
+      await axios.put(`/api/v1/program/${c.id}`, {
+        randomTheme: c.randomTheme ?? '',
+        program: {
+          ...c.program,
+          rotation: {
+            ...rotation,
+            current: {
+              theme,
+              period: rotationPeriod(rotation, localDay(new Date())),
+            },
+          },
+        },
+      });
+      onChanged();
+      refresh(c);
+    } catch (e) {
+      const message = axios.isAxiosError(e)
+        ? (e.response?.data as { message?: string })?.message ?? e.message
+        : String(e);
+      addToast(message, { appearance: 'error', autoDismiss: true });
+    }
+  };
 
   const refresh = async (c: ProgramCollection) => {
     setRefreshing(c.id);
@@ -164,7 +202,24 @@ const RowsView = ({
                           .map((t) => (
                             <span
                               key={t}
+                              role={rotationTheme(c, t) ? 'button' : undefined}
+                              title={
+                                rotationTheme(c, t) ? 'Play now' : undefined
+                              }
+                              tabIndex={rotationTheme(c, t) ? 0 : undefined}
+                              onClick={() => {
+                                const th = rotationTheme(c, t);
+                                if (th) playTheme(c, th);
+                              }}
+                              onKeyDown={(e) => {
+                                const th = rotationTheme(c, t);
+                                if (th && e.key === 'Enter') playTheme(c, th);
+                              }}
                               className={`rounded px-1.5 py-0.5 ${
+                                rotationTheme(c, t)
+                                  ? 'cursor-pointer hover:ring-1 hover:ring-orange-400'
+                                  : ''
+                              } ${
                                 today?.theme &&
                                 rowTags({
                                   ...c,

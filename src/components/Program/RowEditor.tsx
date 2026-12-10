@@ -53,6 +53,23 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
     setBlocked(blocked.filter((b) => b !== url));
   };
 
+  /** Put one list in the row now; the next regular change draws again */
+  const showNow = async (url: string) => {
+    try {
+      await axios.put(`/api/v1/program/${collection.id}`, { showNow: url });
+      axios.post(`/api/v1/collections/${collection.id}/sync`).catch(() => {
+        /* a full sync may be running; it picks the list up */
+      });
+      addToast('Showing this list. Plex updates in a few minutes.', {
+        appearance: 'success',
+        autoDismiss: true,
+      });
+      onSaved();
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
+
   const remove = async () => {
     setSaving(true);
     try {
@@ -253,6 +270,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             onOwnChange={setOwn}
             rowBlocked={blocked}
             onAllowRow={(url) => setBlocked(blocked.filter((b) => b !== url))}
+            onShowNow={showNow}
           />
 
           <div className="flex items-center justify-between border-t border-stone-700 pt-4">

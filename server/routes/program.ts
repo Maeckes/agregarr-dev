@@ -6,10 +6,13 @@ import {
   applyThemeToTitle,
   isEventOnlyProgram,
   isValidDaySpec,
+  localDay,
   parseListWhen,
   resolveActiveTheme,
+  rotationPeriod,
   themeTags,
 } from '@server/lib/collections/program/schedule';
+import { programThemeKey } from '@server/lib/collections/program/themeWatcher';
 import { getSettings } from '@server/lib/settings';
 import { Router } from 'express';
 
@@ -48,6 +51,7 @@ interface ConfigLike {
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
   favoriteShare?: number;
+  nextRandomUrl?: string;
   programLabel?: string;
   lastRandomDrawnAt?: string;
   lastSyncedAt?: string;
@@ -157,6 +161,18 @@ function validateProgram(input: unknown): CollectionProgram | undefined {
         ...(r.anchor !== undefined && { anchor: String(r.anchor) }),
         ...(r.shuffle === true && { shuffle: true }),
       };
+      const cur = r.current as { theme?: unknown; period?: unknown } | null;
+      if (
+        cur &&
+        typeof cur.theme === 'string' &&
+        Number.isInteger(cur.period) &&
+        themes.includes(cur.theme.trim())
+      ) {
+        program.rotation.current = {
+          theme: cur.theme.trim(),
+          period: cur.period as number,
+        };
+      }
     }
   }
 
@@ -296,7 +312,26 @@ function applyUpdate(
     updated.randomTheme = String(body.randomTheme ?? '').trim();
   }
   if (body.program !== undefined) {
+    const before = resolveActiveTheme(updated.program, updated.randomTheme);
     updated.program = validateProgram(body.program) ?? {};
+    // Editing the rotation keeps today's theme until the next change
+    const rotation = updated.program.rotation;
+    const asked = (body.program as { rotation?: { current?: unknown } })
+      ?.rotation?.current;
+    if (
+      rotation &&
+      !asked &&
+      before?.source === 'rotation' &&
+      rotation.themes.includes(before.theme)
+    ) {
+      rotation.current = {
+        theme: before.theme,
+        period: rotationPeriod(rotation, localDay(new Date())),
+      };
+    }
+    // The page draws right after saving: the theme watcher needn't again
+    (updated as { lastProgramThemeKey?: string }).lastProgramThemeKey =
+      programThemeKey(updated);
   }
   if (body.ownLists !== undefined) {
     updated.ownLists = validateOwnLists(body.ownLists);
@@ -309,6 +344,18 @@ function applyUpdate(
   }
   if (body.ownListsOnly !== undefined) {
     updated.ownListsOnly = body.ownListsOnly === true;
+  }
+  if (body.showNow !== undefined) {
+    const url = typeof body.showNow === 'string' ? body.showNow.trim() : '';
+    if (!LIST_URL.test(url)) {
+      throw new ProgramValidationError('showNow must be a list URL');
+    }
+    if (!url.toLowerCase().includes(`${updated.type}.com`)) {
+      throw new ProgramValidationError(
+        `This row draws ${updated.type} lists only`
+      );
+    }
+    updated.nextRandomUrl = url;
   }
   if (body.favoriteShare !== undefined) {
     const share = Number(body.favoriteShare);

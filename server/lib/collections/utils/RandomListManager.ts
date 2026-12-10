@@ -447,6 +447,54 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
 
+  /**
+   * A list the user picked to show now (Program: "Show now"): used once by
+   * the next draw, which counts it in the row's history like any draw
+   */
+  private static async takePickedList(
+    sourceType: RandomListSource,
+    configId?: string
+  ): Promise<{ url: string; title: string } | null> {
+    if (!configId) return null;
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const settings = getSettings();
+      const configs = settings.plex.collectionConfigs || [];
+      const entry = this.resolveConfigEntry(configs, configId);
+      const url = (entry?.config as { nextRandomUrl?: string } | undefined)
+        ?.nextRandomUrl;
+      if (!entry || !url) return null;
+      const rest = { ...configs[entry.index] } as Record<string, unknown>;
+      delete rest.nextRandomUrl;
+      configs[entry.index] = rest as unknown as (typeof configs)[number];
+      settings.plex.collectionConfigs = configs;
+      settings.save();
+      const own = (
+        rest.ownLists as { url: string; title?: string }[] | undefined
+      )?.find((l) => normalizeListUrl(l.url) === normalizeListUrl(url));
+      const title =
+        own?.title?.trim() ||
+        (await this.listTitle(url).catch(() => null)) ||
+        (await this.extractTitleFromUrl(url, sourceType));
+      this.syncRunSelectedUrls.add(url);
+      await this.persistLastRandomUrl(configId, url);
+      await this.persistLastRandomTitle(configId, title, url);
+      logger.info(`Showing the list picked by hand: ${title}`, {
+        label: 'RandomListManager',
+        configId,
+        url,
+      });
+      return { url, title };
+    } catch (error) {
+      logger.warn('Failed to use the picked list', {
+        label: 'RandomListManager',
+        configId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
   /** A manual sync ("draw now") draws a new list even on a day off */
   public static requestDraw(configId: string): void {
     this.drawRequests.set(configId, Date.now());
@@ -501,6 +549,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     configId?: string,
     theme?: string
   ): Promise<{ url: string; title: string } | null> {
+    const picked = await this.takePickedList(sourceType, configId);
+    if (picked) return picked;
     const kept = await this.keptDraw(configId);
     if (kept) return kept;
     // Re-draw when the title shows a chart (trending, popular, ...) or a

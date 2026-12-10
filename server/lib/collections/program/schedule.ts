@@ -27,6 +27,8 @@ export interface ProgramRotation {
   anchor?: string;
   /** Pick a random theme each period instead of going in order */
   shuffle?: boolean;
+  /** A theme picked by hand (or kept on edit) for one period */
+  current?: { theme: string; period: number };
 }
 
 export interface CollectionProgram {
@@ -137,15 +139,30 @@ function periodHash(period: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-export function rotationThemeIndex(
-  rotation: ProgramRotation,
+/** Number of the rotation period a day falls in */
+export function rotationPeriod(
+  rotation: Pick<ProgramRotation, 'anchor' | 'everyDays'>,
   day: number
 ): number {
   const anchor = Date.parse(rotation.anchor || DEFAULT_ANCHOR);
   const anchorDay = isNaN(anchor) ? Date.parse(DEFAULT_ANCHOR) : anchor;
   const every = Math.max(1, Math.floor(rotation.everyDays || 7));
-  const period = Math.floor((day - anchorDay) / (every * DAY_MS));
+  return Math.floor((day - anchorDay) / (every * DAY_MS));
+}
+
+export function rotationThemeIndex(
+  rotation: ProgramRotation,
+  day: number
+): number {
+  const period = rotationPeriod(rotation, day);
   const n = rotation.themes.length;
+  const current = rotation.current;
+  if (current && current.period === period) {
+    const i = rotation.themes.findIndex(
+      (t) => t.trim() === current.theme.trim()
+    );
+    if (i >= 0) return i;
+  }
   if (rotation.shuffle) return periodHash(period) % n;
   return ((period % n) + n) % n;
 }
