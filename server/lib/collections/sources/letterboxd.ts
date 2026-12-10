@@ -501,7 +501,7 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
       );
 
       // A random list with only a handful of library films makes a thin row:
-      // draw another (the rejected one is cooling down in the row's history)
+      // draw another; the rejected list stays in the pool
       if (libraryIndex && libraryNeed !== Infinity) {
         const minSetting = config.minLibraryItems as unknown;
         const minItems = Math.min(
@@ -525,6 +525,8 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
               url: listUrl,
             }
           );
+          // No cooldown: the list is counted again on the next draw
+          await RandomListManager.forgetDraw(config.id, listUrl);
           // Draw even if the row is off today
           RandomListManager.requestDraw(config.id);
           this.randomRedraws++;

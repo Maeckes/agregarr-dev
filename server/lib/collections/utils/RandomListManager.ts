@@ -897,6 +897,49 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   }
 
   /**
+   * Take back a draw that was rejected (too few library titles): the list
+   * keeps no cooldown for this row and is counted again on the next draw.
+   * It stays claimed for this sync run, so the redraw picks another one.
+   */
+  public static async forgetDraw(configId: string, url: string): Promise<void> {
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const settings = getSettings();
+      const configs = settings.plex.collectionConfigs || [];
+      const entry = this.resolveConfigEntry(configs, configId);
+      if (!entry) return;
+      const cfg = configs[entry.index] as {
+        lastRandomUrl?: string;
+        randomListHistory?: RandomListHistoryEntry[];
+      };
+      const key = normalizeListUrl(url);
+      const history = [...(cfg.randomListHistory ?? [])];
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (normalizeListUrl(history[i].url) === key) {
+          history.splice(i, 1);
+          break;
+        }
+      }
+      configs[entry.index] = {
+        ...configs[entry.index],
+        randomListHistory: history,
+        lastRandomUrl:
+          cfg.lastRandomUrl && normalizeListUrl(cfg.lastRandomUrl) === key
+            ? history[history.length - 1]?.url
+            : cfg.lastRandomUrl,
+      } as (typeof configs)[number];
+      settings.plex.collectionConfigs = configs;
+      settings.save();
+    } catch (error) {
+      logger.warn('Failed to take back a rejected draw', {
+        label: 'RandomListManager',
+        configId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
    * Persist the selected random URL on the config so the next sync can avoid it
    */
   private static async persistLastRandomUrl(
