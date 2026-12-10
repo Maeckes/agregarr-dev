@@ -362,7 +362,9 @@ const ListsPanel = ({
       {(showFound || own.length > 0) && (
         <div>
           <div className="flex items-baseline justify-between">
-            <div className="text-label">{showFound ? 'Lists' : 'My lists'}</div>
+            <div className="text-label">
+              {showFound ? 'Lists' : 'Custom lists'}
+            </div>
             {blocked.length > 0 && (
               <button
                 type="button"
@@ -404,7 +406,8 @@ const ListsPanel = ({
                   tag: '',
                   tags: l.tags ?? [],
                 }}
-                blockTitle="Remove from my lists"
+                badge="Custom"
+                blockTitle="Remove from custom lists"
                 onRetag={(next) =>
                   onOwnChange?.(
                     own.map((o, j) => (j === i ? { ...o, tags: next } : o))

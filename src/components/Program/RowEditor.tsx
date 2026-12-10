@@ -198,8 +198,8 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             <div className="text-label">Lists</div>
             <div className="mt-1 inline-flex rounded-md bg-stone-800 p-0.5">
               {[
-                { value: false, label: 'Found by tags + mine' },
-                { value: true, label: 'Only my lists' },
+                { value: false, label: 'Found by tags + custom' },
+                { value: true, label: 'Only custom lists' },
               ].map((o) => (
                 <button
                   key={o.label}
