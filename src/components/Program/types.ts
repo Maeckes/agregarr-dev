@@ -49,7 +49,9 @@ export interface FoundList {
 
 /** Readable name from a list URL: .../list/good-films-90-minutes/ */
 export const listNameFromUrl = (url: string) => {
-  const slug = url.replace(/\/+$/, '').split('/').pop() ?? url;
+  const slug = (url.replace(/\/+$/, '').split('/').pop() ?? url)
+    // MDBList adds an id to copied lists: dark-weird-tv-zvv03vhp2g
+    .replace(/-(?=[a-z0-9]*\d)[a-z0-9]{8,}$/, '');
   const words = slug.replace(/-/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 };

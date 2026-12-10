@@ -3,14 +3,11 @@ import Button from '@app/components/Common/Button';
 import ListsPanel, {
   errorText,
   fieldClass,
-  ListLink,
   splitTags,
 } from '@app/components/Program/ListsPanel';
 import TagPicker from '@app/components/Program/TagPicker';
 import type { OwnList, ProgramCollection } from '@app/components/Program/types';
-import { listNameFromUrl } from '@app/components/Program/types';
 import type { CollectionFormConfig } from '@app/types/collections';
-import { XMarkIcon } from '@heroicons/react/24/outline';
 import axios from 'axios';
 import { Formik } from 'formik';
 import { useState } from 'react';
@@ -240,51 +237,13 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             />
           )}
 
-          <div>
-            <div className="text-label">My lists</div>
-            <div className="mt-2 space-y-2">
-              {own.map((l, i) => (
-                <div key={l.url} className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <ListLink
-                      url={l.url}
-                      title={l.title || listNameFromUrl(l.url)}
-                    />
-                  </div>
-                  <div className="w-80 shrink-0">
-                    <TagPicker
-                      tags={l.tags ?? []}
-                      max={6}
-                      onChange={(tags) =>
-                        setOwn(
-                          own.map((o, j) => (j === i ? { ...o, tags } : o))
-                        )
-                      }
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Remove"
-                    onClick={() => setOwn(own.filter((_, j) => j !== i))}
-                    className="rounded p-1 text-gray-400 hover:bg-stone-700 hover:text-white"
-                  >
-                    <XMarkIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-              {own.length === 0 && (
-                <div className="text-sm text-gray-500">
-                  None yet. Search or paste a link below.
-                </div>
-              )}
-            </div>
-          </div>
-
           <ListsPanel
             rowIds={[collection.id]}
             showFound={!ownOnly}
             exclude={own.map((l) => l.url)}
             onAdd={addOwn}
+            own={own}
+            onOwnChange={setOwn}
             rowBlocked={blocked}
             onAllowRow={(url) => setBlocked(blocked.filter((b) => b !== url))}
           />

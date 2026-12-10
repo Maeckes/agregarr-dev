@@ -9477,6 +9477,25 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/list-title:
+    parameters:
+      - in: query
+        name: url
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Title of a list from its link
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/search:
     parameters:
       - in: query

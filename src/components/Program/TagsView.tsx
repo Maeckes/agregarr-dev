@@ -153,7 +153,13 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
     const q = query.trim();
     if (!q) return;
     if (LIST_URL.test(q)) {
-      await add({ url: q });
+      const title = await axios
+        .get<{ title: string | null }>('/api/v1/program/list-title', {
+          params: { url: q },
+        })
+        .then((r) => r.data.title ?? undefined)
+        .catch(() => undefined);
+      await add({ url: q, title });
       setQuery('');
       return;
     }

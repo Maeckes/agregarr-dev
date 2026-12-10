@@ -1,6 +1,6 @@
 import Button from '@app/components/Common/Button';
 import TagPicker from '@app/components/Program/TagPicker';
-import type { FoundList } from '@app/components/Program/types';
+import type { FoundList, OwnList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import {
   ArrowTopRightOnSquareIcon,
@@ -77,16 +77,18 @@ const rowClass =
 export const FoundRow = ({
   list,
   badge,
+  blockTitle = 'Never show this list',
   onRetag,
   onBlock,
 }: {
   list: FoundList;
   badge?: string;
+  blockTitle?: string;
   onRetag: (tags: string[]) => void;
   onBlock: () => void;
 }) => {
   const [editing, setEditing] = useState<string[] | null>(null);
-  const tags = list.tags?.length ? list.tags : [list.tag];
+  const tags = list.tags?.length ? list.tags : list.tag ? [list.tag] : [];
 
   const save = () => {
     if (editing && editing.join(',') !== tags.join(',')) onRetag(editing);
@@ -116,11 +118,16 @@ export const FoundRow = ({
               {t}
             </span>
           ))}
+          {tags.length === 0 && (
+            <span className="rounded border border-dashed border-stone-600 px-1.5 text-xs text-gray-500 hover:text-white">
+              + tags
+            </span>
+          )}
         </button>
         <button
           type="button"
-          aria-label="Block"
-          title="Never show this list"
+          aria-label={blockTitle}
+          title={blockTitle}
           onClick={onBlock}
           className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
         >
@@ -157,6 +164,9 @@ interface ListsPanelProps {
   /** Lists already in "My lists" */
   exclude?: string[];
   onAdd: (list: { url: string; title?: string }) => void | Promise<void>;
+  /** The row's own lists, shown first in the same list */
+  own?: OwnList[];
+  onOwnChange?: (own: OwnList[]) => void;
   /** Older per-row blocks */
   rowBlocked?: string[];
   onAllowRow?: (url: string) => void;
@@ -170,6 +180,8 @@ const ListsPanel = ({
   onAdd,
   rowBlocked = [],
   onAllowRow,
+  own = [],
+  onOwnChange,
 }: ListsPanelProps) => {
   const { addToast } = useToasts();
   const [query, setQuery] = useState('');
@@ -257,7 +269,13 @@ const ListsPanel = ({
     const q = query.trim();
     if (!q) return;
     if (isUrl) {
-      await onAdd({ url: q });
+      const title = await axios
+        .get<{ title: string | null }>('/api/v1/program/list-title', {
+          params: { url: q },
+        })
+        .then((r) => r.data.title ?? undefined)
+        .catch(() => undefined);
+      await onAdd({ url: q, title });
       setQuery('');
       return;
     }
@@ -341,10 +359,10 @@ const ListsPanel = ({
         )}
       </div>
 
-      {showFound && (
+      {(showFound || own.length > 0) && (
         <div>
           <div className="flex items-baseline justify-between">
-            <div className="text-label">Found by tags</div>
+            <div className="text-label">{showFound ? 'Lists' : 'My lists'}</div>
             {blocked.length > 0 && (
               <button
                 type="button"
@@ -376,16 +394,35 @@ const ListsPanel = ({
               ))}
             </div>
           )}
-          <div className="mt-1 max-h-72 overflow-y-auto">
-            {!found && (
+          <div className="mt-1 max-h-96 overflow-y-auto">
+            {own.map((l, i) => (
+              <FoundRow
+                key={l.url}
+                list={{
+                  url: l.url,
+                  title: l.title || listNameFromUrl(l.url),
+                  tag: '',
+                  tags: l.tags ?? [],
+                }}
+                badge="Mine"
+                blockTitle="Remove from my lists"
+                onRetag={(next) =>
+                  onOwnChange?.(
+                    own.map((o, j) => (j === i ? { ...o, tags: next } : o))
+                  )
+                }
+                onBlock={() => onOwnChange?.(own.filter((_, j) => j !== i))}
+              />
+            ))}
+            {showFound && !found && (
               <div className="px-2 text-sm text-gray-500">Loading…</div>
             )}
-            {found && foundLists.length === 0 && (
+            {showFound && found && foundLists.length === 0 && (
               <div className="px-2 text-sm text-gray-500">
                 Nothing found yet. Lists appear after the next draw.
               </div>
             )}
-            {foundLists.map((l) => (
+            {(showFound ? foundLists : []).map((l) => (
               <FoundRow
                 key={l.url}
                 list={l}

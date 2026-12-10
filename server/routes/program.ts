@@ -468,6 +468,18 @@ programRoutes.get('/tags/:tag', async (req, res) => {
   return res.json({ tag, lists: RandomListManager.getTagLists(tag) });
 });
 
+/** The real title of a pasted list link */
+programRoutes.get('/list-title', async (req, res) => {
+  const url = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!LIST_URL.test(url)) {
+    return res.status(400).json({ message: 'Invalid list URL' });
+  }
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  return res.json({ title: await RandomListManager.listTitle(url) });
+});
+
 /** Search both sources: Letterboxd tag pages and MDBList */
 programRoutes.get('/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';

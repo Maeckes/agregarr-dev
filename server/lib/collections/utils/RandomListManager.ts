@@ -445,6 +445,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         this.readListLibrary()[normalizeListUrl(result)]?.tags?.length;
       const title =
         mine?.title?.trim() ||
+        (mine ? await this.listTitle(result).catch(() => null) : null) ||
         (await this.extractTitleFromUrl(result, sourceType));
       // The user's own and re-tagged lists skip the title filters
       if (
@@ -452,7 +453,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         curated ||
         (isAllowedListTitle(title) && !isChartListTitle(title))
       ) {
-        if (configId) await this.persistLastRandomTitle(configId, title);
+        if (configId)
+          await this.persistLastRandomTitle(configId, title, result);
         return { url: result, title };
       }
       logger.info(`Skipping random ${sourceType} list by title: ${title}`, {
@@ -462,7 +464,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       fallback ??= { url: result, title };
     }
     if (fallback && configId) {
-      await this.persistLastRandomTitle(configId, fallback.title);
+      await this.persistLastRandomTitle(configId, fallback.title, fallback.url);
     }
     return fallback;
   }
@@ -470,6 +472,37 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /**
    * Extract title from a list URL using the same logic as the fetch-title endpoint
    */
+  /** The list's own title, read from its page or the MDBList pool */
+  public static async listTitle(url: string): Promise<string | null> {
+    const source = url.includes('mdblist.com') ? 'mdblist' : 'letterboxd';
+    if (source === 'mdblist') {
+      const known = this.readMdblistPool().lists.find(
+        (l) => normalizeListUrl(l.url) === normalizeListUrl(url)
+      );
+      if (known) return known.name;
+      const m = url.match(/mdblist\.com\/lists\/([^/]+)\/([^/?#]+)/i);
+      const { getSettings } = await import('@server/lib/settings');
+      const apiKey = getSettings().mdblist?.apiKey;
+      if (m && apiKey) {
+        try {
+          const { default: MDBListAPI } = await import('@server/api/mdblist');
+          const lists = await new MDBListAPI(apiKey).getUserListsByUsername(
+            m[1]
+          );
+          const hit = lists.find(
+            (l) => l.slug?.toLowerCase() === m[2].toLowerCase()
+          );
+          if (hit?.name) return hit.name;
+        } catch {
+          /* fall back to the name in the link */
+        }
+      }
+      return null;
+    }
+    const title = await this.extractTitleFromUrl(url, source);
+    return /^(Letterboxd|Mdblist) List$/i.test(title) ? null : title;
+  }
+
   private static async extractTitleFromUrl(
     url: string,
     sourceType: RandomListSource
@@ -739,7 +772,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** Remember the title of the list a row shows now */
   private static async persistLastRandomTitle(
     configId: string,
-    title: string
+    title: string,
+    url: string
   ): Promise<void> {
     try {
       const { getSettings } = await import('@server/lib/settings');
@@ -747,8 +781,18 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const configs = settings.plex.collectionConfigs || [];
       const entry = this.resolveConfigEntry(configs, configId);
       if (!entry) return;
+      // Keep the real title of an own list that was added as a bare link
+      const current = configs[entry.index] as {
+        ownLists?: { url: string; title?: string; tags?: string[] }[];
+      };
+      const ownLists = current.ownLists?.map((l) =>
+        !l.title && normalizeListUrl(l.url) === normalizeListUrl(url)
+          ? { ...l, title }
+          : l
+      );
       configs[entry.index] = {
         ...configs[entry.index],
+        ...(ownLists ? { ownLists } : {}),
         lastRandomTitle: title,
         lastRandomDrawnAt: new Date().toISOString(),
       } as (typeof configs)[number];
