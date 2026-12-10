@@ -277,3 +277,57 @@ export function applyThemeToTitle(
     .replace(/[\s:–-]+$/, '')
     .trim();
 }
+
+/** Seasons a list can be limited to; "any" switches the title guess off */
+export const LIST_SEASONS: Record<string, { start: string; end: string }> = {
+  spring: { start: '01-03', end: '31-05' },
+  summer: { start: '01-06', end: '31-08' },
+  autumn: { start: '01-09', end: '30-11' },
+  halloween: { start: '01-10', end: '31-10' },
+  winter: { start: '01-12', end: '28-02' },
+  christmas: { start: '01-12', end: '26-12' },
+};
+
+const SEASON_WORDS: [RegExp, string][] = [
+  [/\b(christmas|xmas|holiday season|weihnacht\w*|advent)\b/i, 'christmas'],
+  [/\b(halloween|spooky season|spooktober)\b/i, 'halloween'],
+  [/\b(fall|autumn\w*|herbst\w*|october|november)\b/i, 'autumn'],
+  [/\b(winter\w*|snow\w*)\b/i, 'winter'],
+  [/\b(summer\w*|sommer\w*)\b/i, 'summer'],
+  [/\b(spring\w*|frühling\w*)\b/i, 'spring'],
+];
+
+/** The season a list title suggests (e.g. "cozy fall movies" -> autumn) */
+export function seasonFromTitle(title?: string | null): string | undefined {
+  if (!title) return undefined;
+  return SEASON_WORDS.find(([re]) => re.test(title))?.[1];
+}
+
+/** "autumn", "any" or a range "01-09..30-11" (day specs as in events) */
+export function parseListWhen(
+  when?: string | null
+): { start: string; end: string } | 'any' | null {
+  const w = (when ?? '').trim().toLowerCase();
+  if (!w) return null;
+  if (w === 'any') return 'any';
+  if (LIST_SEASONS[w]) return LIST_SEASONS[w];
+  const [start, end] = w.split('..').map((s) => s.trim());
+  if (start && isValidDaySpec(start) && (!end || isValidDaySpec(end))) {
+    return { start, end: end || start };
+  }
+  return null;
+}
+
+/**
+ * May a list be drawn on this day? Its own "when" wins; without one the
+ * title's season applies; lists with neither are always fine.
+ */
+export function listInSeason(
+  when: string | undefined,
+  title: string | undefined | null,
+  now: Date = new Date()
+): boolean {
+  const parsed = parseListWhen(when) ?? parseListWhen(seasonFromTitle(title));
+  if (!parsed || parsed === 'any') return true;
+  return eventCovers({ name: '', theme: '', ...parsed }, localDay(now));
+}

@@ -6,6 +6,7 @@ import {
   applyThemeToTitle,
   isEventOnlyProgram,
   isValidDaySpec,
+  parseListWhen,
   resolveActiveTheme,
   themeTags,
 } from '@server/lib/collections/program/schedule';
@@ -429,6 +430,15 @@ programRoutes.put('/lists', async (req, res) => {
     return res.status(400).json({ message: 'Invalid list URL' });
   }
   if (
+    typeof body.when === 'string' &&
+    body.when.trim() &&
+    !parseListWhen(body.when)
+  ) {
+    return res
+      .status(400)
+      .json({ message: 'when must be a season or a range like 01-09..30-11' });
+  }
+  if (
     body.tags !== undefined &&
     (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== 'string'))
   ) {
@@ -445,6 +455,7 @@ programRoutes.put('/lists', async (req, res) => {
       body.mediatype === 'movie' || body.mediatype === 'show'
         ? body.mediatype
         : undefined,
+    when: typeof body.when === 'string' ? body.when : undefined,
   });
   return res.json({ entry });
 });

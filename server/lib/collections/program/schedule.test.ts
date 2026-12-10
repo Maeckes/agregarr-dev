@@ -3,8 +3,11 @@ import {
   applyThemeToTitle,
   easterSunday,
   isProgramOffAir,
+  listInSeason,
+  parseListWhen,
   resolveActiveTheme,
   resolveDaySpec,
+  seasonFromTitle,
   themeTags,
 } from './schedule';
 
@@ -198,5 +201,36 @@ describe('theme in titles', () => {
     expect(applyThemeToTitle('Genre: {theme}', undefined, undefined)).toBe(
       'Genre'
     );
+  });
+});
+
+describe('list seasons', () => {
+  it('guesses the season from a title', () => {
+    expect(seasonFromTitle('Cozy Fall Movies')).toBe('autumn');
+    expect(seasonFromTitle('Spooky season classics for Halloween')).toBe(
+      'halloween'
+    );
+    expect(seasonFromTitle('Christmas comfort')).toBe('christmas');
+    expect(seasonFromTitle('Rainy day films')).toBeUndefined();
+  });
+
+  it('skips a list out of its season', () => {
+    const dec = new Date(2026, 11, 10);
+    const oct = new Date(2026, 9, 10);
+    expect(listInSeason(undefined, 'Cozy Fall Movies', dec)).toBe(false);
+    expect(listInSeason(undefined, 'Cozy Fall Movies', oct)).toBe(true);
+    expect(listInSeason('any', 'Cozy Fall Movies', dec)).toBe(true);
+    expect(listInSeason('christmas', 'Cozy Fall Movies', dec)).toBe(true);
+    expect(listInSeason(undefined, 'Rainy day films', dec)).toBe(true);
+  });
+
+  it('handles own ranges across New Year', () => {
+    expect(listInSeason('01-12..28-02', null, new Date(2027, 0, 15))).toBe(
+      true
+    );
+    expect(listInSeason('01-12..28-02', null, new Date(2027, 4, 15))).toBe(
+      false
+    );
+    expect(parseListWhen('nonsense')).toBeNull();
   });
 });

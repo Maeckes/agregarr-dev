@@ -12,6 +12,12 @@ import {
   PlusIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+import {
+  listInSeason,
+  LIST_SEASONS,
+  parseListWhen,
+  seasonFromTitle,
+} from '@server/lib/collections/program/schedule';
 import axios from 'axios';
 import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
@@ -38,7 +44,68 @@ interface LibraryEntry {
   title?: string;
   tags?: string[];
   blocked?: boolean;
+  when?: string;
 }
+
+const sameList = (a: string, b: string) =>
+  a.toLowerCase().replace(/\/+$/, '') === b.toLowerCase().replace(/\/+$/, '');
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Autumn", "01-09..30-11" or nothing */
+const whenLabel = (when?: string) =>
+  !when || when === 'any'
+    ? ''
+    : LIST_SEASONS[when]
+    ? capital(when)
+    : when.replace('..', '–');
+
+/** When a list may be drawn: season presets or an own range */
+const WhenPicker = ({
+  value,
+  guess,
+  onChange,
+}: {
+  value: string;
+  guess?: string;
+  onChange: (when: string) => void;
+}) => {
+  const preset = value === '' || value === 'any' || !!LIST_SEASONS[value];
+  const [custom, setCustom] = useState(!preset);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-gray-400">When</span>
+      <select
+        className={`${fieldClass} py-1`}
+        value={custom ? 'custom' : value}
+        onChange={(e) => {
+          const v = e.target.value;
+          setCustom(v === 'custom');
+          onChange(v === 'custom' ? '01-09..30-11' : v);
+        }}
+      >
+        <option value="">
+          {guess ? `${capital(guess)} (from title)` : 'All year'}
+        </option>
+        {guess && <option value="any">All year</option>}
+        {Object.keys(LIST_SEASONS).map((s) => (
+          <option key={s} value={s}>
+            {capital(s)}
+          </option>
+        ))}
+        <option value="custom">Dates…</option>
+      </select>
+      {custom && (
+        <input
+          className={`${fieldClass} w-36 py-1`}
+          value={value}
+          placeholder="01-09..30-11"
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </div>
+  );
+};
 
 export const ListLink = ({ url, title }: { url: string; title: string }) => (
   <a
@@ -95,10 +162,42 @@ export const FoundRow = ({
   const [editing, setEditing] = useState<string[] | null>(null);
   const [over, setOver] = useState(false);
   const tags = list.tags?.length ? list.tags : list.tag ? [list.tag] : [];
+  // The season lives in the list library, shared by all rows
+  const { data: library, mutate: refreshLibrary } = useSWR<{
+    lists: LibraryEntry[];
+  }>('/api/v1/program/lists');
+  const savedWhen =
+    library?.lists.find((l) => sameList(l.url, list.url))?.when ?? '';
+  const [when, setWhen] = useState<string | null>(null);
+  const guess = seasonFromTitle(list.title);
+  const season = whenLabel(savedWhen || guess);
+  const offSeason = !listInSeason(savedWhen || undefined, list.title);
+  const { addToast } = useToasts();
 
-  const save = () => {
+  const save = async () => {
     if (editing && editing.join(',') !== tags.join(',')) onRetag(editing);
+    if (when !== null && when !== savedWhen) {
+      if (when.trim() && !parseListWhen(when)) {
+        addToast('Dates look like 01-09..30-11', {
+          appearance: 'error',
+          autoDismiss: true,
+        });
+        return;
+      }
+      try {
+        await axios.put('/api/v1/program/lists', {
+          url: list.url,
+          title: list.title,
+          when,
+        });
+        await refreshLibrary();
+      } catch (e) {
+        addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+        return;
+      }
+    }
     setEditing(null);
+    setWhen(null);
   };
 
   return (
@@ -127,6 +226,16 @@ export const FoundRow = ({
         </div>
         {badge && (
           <span className="shrink-0 text-xs text-gray-500">{badge}</span>
+        )}
+        {season && (
+          <span
+            title={offSeason ? 'Out of season, not drawn now' : 'In season'}
+            className={`shrink-0 text-xs ${
+              offSeason ? 'text-gray-600 line-through' : 'text-orange-400'
+            }`}
+          >
+            {season}
+          </span>
         )}
         <button
           type="button"
@@ -169,14 +278,22 @@ export const FoundRow = ({
       {editing && (
         <div className="space-y-2 px-2 pt-1">
           <TagPicker tags={editing} onChange={setEditing} />
+          <WhenPicker
+            value={when ?? savedWhen}
+            guess={guess}
+            onChange={setWhen}
+          />
           <div className="flex gap-2">
             <Button buttonType="primary" buttonSize="sm" onClick={save}>
-              Save tags
+              Save
             </Button>
             <Button
               buttonType="default"
               buttonSize="sm"
-              onClick={() => setEditing(null)}
+              onClick={() => {
+                setEditing(null);
+                setWhen(null);
+              }}
             >
               Cancel
             </Button>

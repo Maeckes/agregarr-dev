@@ -1,5 +1,6 @@
 import type { TraktListResponse } from '@server/api/trakt';
 import type { LibraryItemsCache } from '@server/lib/collections/core/CollectionUtilities';
+import { listInSeason } from '@server/lib/collections/program/schedule';
 import {
   isAllowedListTitle,
   isChartListTitle,
@@ -53,6 +54,8 @@ export interface ListLibraryEntry {
   tags?: string[];
   mediatype?: 'movie' | 'show';
   blocked?: boolean;
+  /** When the list may be drawn: a season, "any" or "01-09..30-11" */
+  when?: string;
 }
 
 interface MdblistPool {
@@ -433,6 +436,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /**
    * Get a random URL with title for a given source type with optional media type validation
    */
+  /** Out-of-season lists skipped per draw without using up a draw */
+  private static readonly MAX_SEASON_SKIPS = 10;
+
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
 
@@ -496,6 +502,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     // language other than English/German. A skipped list stays claimed for
     // this sync run, so the next draw prefers another one.
     const MAX_DRAWS = 5;
+    let seasonSkips = 0;
     let fallback: { url: string; title: string } | null = null;
     for (let draw = 0; draw < MAX_DRAWS; draw++) {
       const result = await this.getRandomUrl(
@@ -514,12 +521,26 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const mine = own.find(
         (l) => normalizeListUrl(l.url) === normalizeListUrl(result)
       );
-      const curated =
-        this.readListLibrary()[normalizeListUrl(result)]?.tags?.length;
+      const libraryEntry = this.readListLibrary()[normalizeListUrl(result)];
+      const curated = libraryEntry?.tags?.length;
       const title =
         mine?.title?.trim() ||
         (mine ? await this.listTitle(result).catch(() => null) : null) ||
         (await this.extractTitleFromUrl(result, sourceType));
+      // Out of season (an autumn list in December): skip it, but take the
+      // draw back so it comes again when its season starts
+      if (!listInSeason(libraryEntry?.when, title)) {
+        logger.info(
+          `Skipping random ${sourceType} list out of season: ${title}`,
+          {
+            label: 'RandomListManager',
+            url: result,
+          }
+        );
+        if (configId) await this.forgetDraw(configId, result);
+        if (seasonSkips++ < this.MAX_SEASON_SKIPS) draw--;
+        continue;
+      }
       // The user's own and re-tagged lists skip the title filters
       if (
         mine ||
@@ -2853,6 +2874,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       tags?: string[];
       blocked?: boolean;
       mediatype?: 'movie' | 'show';
+      when?: string;
     }
   ): Promise<ListLibraryEntry | null> {
     const { themeTags } = await import(
@@ -2866,6 +2888,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     if (patch.tags !== undefined) entry.tags = themeTags(patch.tags.join(','));
     if (patch.blocked !== undefined) entry.blocked = patch.blocked || undefined;
     if (patch.mediatype) entry.mediatype = patch.mediatype;
+    if (patch.when !== undefined)
+      entry.when = patch.when.trim().toLowerCase() || undefined;
     if (!entry.mediatype && url.includes('mdblist.com')) {
       entry.mediatype = this.readMdblistPool().lists.find(
         (l) => normalizeListUrl(l.url) === key
@@ -2876,7 +2900,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         (l) => normalizeListUrl(l.url) === key
       )?.name;
     }
-    if (!entry.blocked && !entry.tags?.length) {
+    if (!entry.blocked && !entry.tags?.length && !entry.when) {
       delete lists[key];
       this.writeListLibrary(lists);
       return null;

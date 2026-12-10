@@ -9432,6 +9432,9 @@ paths:
                   type: boolean
                 mediatype:
                   type: string
+                when:
+                  type: string
+                  description: Season (spring, summer, autumn, halloween, winter, christmas), any, or a range like 01-09..30-11
       responses:
         '200':
           description: OK
