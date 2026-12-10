@@ -339,7 +339,9 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         string,
         { tmdbId: number; mediaType: 'movie' | 'tv' }
       >();
-      if (uncertainItems.length > 0) {
+      // Random lists change often: a film page per item costs minutes through
+      // the Cloudflare solver, the scored search below finds nearly all of them
+      if (uncertainItems.length > 0 && config.subtype !== 'random') {
         logger.info(
           `Phase 2: Scraping ${uncertainItems.length} film pages for uncertain items`,
           {

@@ -117,6 +117,7 @@ export interface CollectionConfig {
   readonly ownListsOnly?: boolean; // Random lists: draw only from ownLists
   readonly blockedLists?: string[]; // Random lists: never draw these URLs
   readonly lastRandomTitle?: string; // Random lists: title of the list shown now
+  readonly lastRandomDrawnAt?: string; // Random lists: when the list shown now was picked
   readonly lastProgramThemeKey?: string; // Program: theme the row last drew for
   readonly randomListHistory?: readonly { url: string; usedAt: string }[]; // Random lists: picks with ISO timestamps (managed by server)
   readonly visibilityConfig: {

@@ -74,12 +74,15 @@ const RowsView = ({
       });
       // Letterboxd draws can take minutes: reload until the list changes
       const before = c.current?.url;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 40; i++) {
         await new Promise((r) => setTimeout(r, 15000));
-        const { data } = await axios.get<{ current?: { url: string } | null }>(
-          `/api/v1/program/${c.id}`
-        );
-        if (data.current?.url && data.current.url !== before) break;
+        const { data } = await axios.get<{
+          current?: { url: string } | null;
+          drawing?: boolean;
+        }>(`/api/v1/program/${c.id}`);
+        if (data.current?.url && data.current.url !== before && !data.drawing) {
+          break;
+        }
       }
       onChanged();
     } catch (e) {
@@ -188,8 +191,14 @@ const RowsView = ({
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs text-gray-400">
-                        {refreshing === c.id ? (
-                          <span className="text-orange-400">Drawing…</span>
+                        {refreshing === c.id || c.drawing ? (
+                          <span className="text-orange-400">
+                            Drawing
+                            {c.drawing && c.current?.title
+                              ? `: ${c.current.title}`
+                              : ''}
+                            …
+                          </span>
                         ) : (
                           <>
                             Now:{' '}

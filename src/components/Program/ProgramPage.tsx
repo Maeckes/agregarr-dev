@@ -35,7 +35,12 @@ const ProgramPage = () => {
   } | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const { data, error, mutate } = useSWR<ProgramResponse>(
-    '/api/v1/program?days=365'
+    '/api/v1/program?days=365',
+    {
+      // Follow draws on their way to Plex
+      refreshInterval: (latest) =>
+        latest?.collections.some((c) => c.drawing) ? 20000 : 0,
+    }
   );
 
   const exportJson = () => {

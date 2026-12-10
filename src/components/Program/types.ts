@@ -23,6 +23,8 @@ export interface ProgramCollection {
   program: CollectionProgramConfig;
   eventOnly: boolean;
   current?: { url: string; title: string } | null;
+  /** A new list was picked and is on its way to Plex */
+  drawing?: boolean;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
   blockedLists?: string[];

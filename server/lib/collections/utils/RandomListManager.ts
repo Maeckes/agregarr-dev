@@ -750,6 +750,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       configs[entry.index] = {
         ...configs[entry.index],
         lastRandomTitle: title,
+        lastRandomDrawnAt: new Date().toISOString(),
       } as (typeof configs)[number];
       settings.plex.collectionConfigs = configs;
       settings.save();

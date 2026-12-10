@@ -47,6 +47,8 @@ interface ConfigLike {
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
   programLabel?: string;
+  lastRandomDrawnAt?: string;
+  lastSyncedAt?: string;
   blockedLists?: string[];
 
   timeRestriction?: {
@@ -255,6 +257,11 @@ function summary(c: ConfigLike) {
     current: c.lastRandomUrl
       ? { url: c.lastRandomUrl, title: c.lastRandomTitle ?? '' }
       : null,
+    // Picked but not in Plex yet
+    drawing:
+      !!c.lastRandomDrawnAt &&
+      (!c.lastSyncedAt ||
+        Date.parse(c.lastSyncedAt) < Date.parse(c.lastRandomDrawnAt)),
     ownLists: c.ownLists ?? [],
     ownListsOnly: !!c.ownListsOnly,
     label: c.programLabel ?? '',

@@ -45,16 +45,19 @@ export async function syncRowsWithNewTheme(now: Date = new Date()) {
   );
   if (due.length === 0) return 0;
 
+  // First check for a row: remember its theme, it drew for it already
+  const changed = due.filter((c) => c.lastProgramThemeKey !== undefined);
   for (const c of due) {
     (c as { lastProgramThemeKey?: string }).lastProgramThemeKey =
       programThemeKey(c, now);
   }
   settings.save();
+  if (changed.length === 0) return 0;
 
   const { IndividualCollectionScheduler } = await import(
     '@server/lib/collections/services/IndividualCollectionScheduler'
   );
-  for (const c of due) {
+  for (const c of changed) {
     logger.info(`Program theme changed, drawing "${c.name}" again`, {
       label: 'Program',
       configId: c.id,
@@ -62,5 +65,5 @@ export async function syncRowsWithNewTheme(now: Date = new Date()) {
     });
     void IndividualCollectionScheduler.syncNowOnce(c.id);
   }
-  return due.length;
+  return changed.length;
 }
