@@ -73,12 +73,14 @@ const rowClass =
   'flex items-center gap-2 rounded px-2 py-1 hover:bg-stone-700/60';
 
 /** A found list: name, its tags (click to change), block */
-const FoundRow = ({
+export const FoundRow = ({
   list,
+  badge,
   onRetag,
   onBlock,
 }: {
   list: FoundList;
+  badge?: string;
   onRetag: (tags: string[]) => void;
   onBlock: () => void;
 }) => {
@@ -101,6 +103,7 @@ const FoundRow = ({
       <div className="min-w-0 max-w-[60%]">
         <ListLink url={list.url} title={list.title} />
       </div>
+      {badge && <span className="shrink-0 text-xs text-gray-500">{badge}</span>}
       {editing ? (
         <input
           ref={input}

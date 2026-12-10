@@ -442,6 +442,44 @@ programRoutes.put('/lists', async (req, res) => {
   return res.json({ entry });
 });
 
+/** Tags and how many lists each pool holds */
+programRoutes.get('/tags', async (_req, res) => {
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  return res.json({ tags: RandomListManager.getTagOverview() });
+});
+
+/** The lists of one tag; ?fetch=1 looks them up first (can take a minute) */
+programRoutes.get('/tags/:tag', async (req, res) => {
+  const tag = themeTags(req.params.tag)[0];
+  if (!tag) return res.status(400).json({ message: 'Invalid tag' });
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  if (req.query.fetch === '1') await RandomListManager.fetchTag(tag);
+  return res.json({ tag, lists: RandomListManager.getTagLists(tag) });
+});
+
+/** Search both sources: Letterboxd tag pages and MDBList */
+programRoutes.get('/search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  try {
+    const [letterboxd, mdblist] = await Promise.all([
+      RandomListManager.searchLists('letterboxd', q).catch(() => []),
+      RandomListManager.searchLists('mdblist', q).catch(() => []),
+    ]);
+    return res.json({ lists: [...letterboxd, ...mdblist] });
+  } catch (error) {
+    return res.status(502).json({
+      message: error instanceof Error ? error.message : 'Search failed',
+    });
+  }
+});
+
 async function rowContext(id: string) {
   const configs = getSettings().plex
     .collectionConfigs as unknown as ConfigLike[];

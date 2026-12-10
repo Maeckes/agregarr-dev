@@ -5,6 +5,7 @@ import CalendarView from '@app/components/Program/CalendarView';
 import EventsView from '@app/components/Program/EventsView';
 import NewRowModal from '@app/components/Program/NewRowModal';
 import RowsView from '@app/components/Program/RowsView';
+import TagsView from '@app/components/Program/TagsView';
 import type { ProgramResponse } from '@app/components/Program/types';
 import {
   ArrowDownTrayIcon,
@@ -16,12 +17,13 @@ import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
-type View = 'rows' | 'calendar' | 'events';
+type View = 'rows' | 'calendar' | 'events' | 'tags';
 
 const VIEWS: { value: View; label: string }[] = [
   { value: 'rows', label: 'Rows' },
   { value: 'calendar', label: 'Calendar' },
   { value: 'events', label: 'Events' },
+  { value: 'tags', label: 'Tags' },
 ];
 
 const ProgramPage = () => {
@@ -170,6 +172,16 @@ const ProgramPage = () => {
               days={data.days}
               collections={collections}
               onDay={(day) => setNewRow({ event: { day } })}
+              onRow={(c) => {
+                setOpenRow(c.id);
+                setView(c.eventOnly ? 'events' : 'rows');
+              }}
+            />
+          )}
+
+          {view === 'tags' && (
+            <TagsView
+              collections={collections}
               onRow={(c) => {
                 setOpenRow(c.id);
                 setView(c.eventOnly ? 'events' : 'rows');

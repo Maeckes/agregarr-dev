@@ -2574,6 +2574,62 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     return result;
   }
 
+  /** Every known tag with the number of lists in its pool */
+  public static getTagOverview(): { tag: string; count: number }[] {
+    const tags = new Set<string>();
+    for (const src of ['letterboxd', 'mdblist'] as const) {
+      for (const tag of Object.keys(this.readThemeCache(src))) tags.add(tag);
+    }
+    for (const e of Object.values(this.readListLibrary())) {
+      for (const tag of e.tags ?? []) tags.add(tag);
+    }
+    return Array.from(tags)
+      .map((tag) => ({ tag, count: this.getTagLists(tag).length }))
+      .sort((a, b) => a.tag.localeCompare(b.tag));
+  }
+
+  /** The lists in one tag's pool, from both sources */
+  public static getTagLists(tag: string): {
+    url: string;
+    title: string;
+    tag: string;
+    tags: string[];
+    source: 'letterboxd' | 'mdblist';
+    mediatype?: 'movie' | 'show';
+  }[] {
+    const pool = new Map(
+      this.readMdblistPool().lists.map((l) => [
+        normalizeListUrl(l.url),
+        l.mediatype,
+      ])
+    );
+    const library = this.readListLibrary();
+    return [
+      ...this.getFoundThemeLists('letterboxd', [tag]).map((l) => ({
+        ...l,
+        source: 'letterboxd' as const,
+        mediatype: 'movie' as const,
+      })),
+      ...this.getFoundThemeLists('mdblist', [tag]).map((l) => {
+        const key = normalizeListUrl(l.url);
+        return {
+          ...l,
+          source: 'mdblist' as const,
+          mediatype: library[key]?.mediatype ?? pool.get(key),
+        };
+      }),
+    ];
+  }
+
+  /** Look up lists for a tag now (Letterboxd tag pages, MDBList search) */
+  public static async fetchTag(tag: string): Promise<number> {
+    await Promise.all([
+      this.getThemeTagUrls('letterboxd', tag),
+      this.getThemeTagUrls('mdblist', tag),
+    ]);
+    return this.getTagLists(tag).length;
+  }
+
   private static listLibraryPath(): string | null {
     return this.configDir
       ? path.join(this.configDir, 'list-library.json')

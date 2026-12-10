@@ -9440,6 +9440,62 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/tags:
+    get:
+      summary: Tags of random lists with the size of their pools
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /program/tags/{tag}:
+    parameters:
+      - in: path
+        name: tag
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: fetch
+        required: false
+        schema:
+          type: string
+    get:
+      summary: Lists in one tag's pool
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /program/search:
+    parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+    get:
+      summary: Search lists on Letterboxd and MDBList
+      tags:
+        - collections
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}:
     parameters:
       - in: path
