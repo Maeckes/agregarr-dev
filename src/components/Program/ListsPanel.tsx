@@ -10,8 +10,10 @@ import { listNameFromUrl } from '@app/components/Program/types';
 import {
   ArrowTopRightOnSquareIcon,
   PlusIcon,
+  StarIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 import {
   listInSeason,
   LIST_SEASONS,
@@ -161,18 +163,33 @@ export const FoundRow = ({
 }) => {
   const [editing, setEditing] = useState<string[] | null>(null);
   const [over, setOver] = useState(false);
+  const { addToast } = useToasts();
   const tags = list.tags?.length ? list.tags : list.tag ? [list.tag] : [];
   // The season lives in the list library, shared by all rows
   const { data: library, mutate: refreshLibrary } = useSWR<{
     lists: LibraryEntry[];
   }>('/api/v1/program/lists');
-  const savedWhen =
-    library?.lists.find((l) => sameList(l.url, list.url))?.when ?? '';
+  const saved = library?.lists.find((l) => sameList(l.url, list.url));
+  const savedWhen = saved?.when ?? '';
+  // Kept lists (tags saved) stay in their tags' pools for good
+  const kept = !!saved?.tags?.length;
+  const keepable = badge !== 'Custom' && tags.length > 0;
+  const toggleKeep = async () => {
+    try {
+      await axios.put('/api/v1/program/lists', {
+        url: list.url,
+        title: list.title,
+        tags: kept ? [] : tags,
+      });
+      await refreshLibrary();
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
   const [when, setWhen] = useState<string | null>(null);
   const guess = seasonFromTitle(list.title);
   const season = whenLabel(savedWhen || guess);
   const offSeason = !listInSeason(savedWhen || undefined, list.title);
-  const { addToast } = useToasts();
 
   const save = async () => {
     if (editing && editing.join(',') !== tags.join(',')) onRetag(editing);
@@ -265,6 +282,23 @@ export const FoundRow = ({
             </span>
           )}
         </button>
+        {keepable && (
+          <button
+            type="button"
+            aria-label={kept ? 'Kept' : 'Keep'}
+            title={kept ? 'Kept for good' : 'Keep this list'}
+            onClick={toggleKeep}
+            className={`shrink-0 rounded p-0.5 hover:bg-stone-600 ${
+              kept ? 'text-orange-400' : 'text-gray-500 hover:text-white'
+            }`}
+          >
+            {kept ? (
+              <StarSolidIcon className="h-4 w-4" />
+            ) : (
+              <StarIcon className="h-4 w-4" />
+            )}
+          </button>
+        )}
         <button
           type="button"
           aria-label={blockTitle}
