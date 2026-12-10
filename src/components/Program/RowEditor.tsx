@@ -23,6 +23,14 @@ interface RowEditorProps {
   onSaved: () => void;
 }
 
+/** What the "Custom & starred lists" choice does, in one line */
+const shareHint = (only: boolean, share: number) =>
+  only
+    ? 'Draws only from your custom and starred lists.'
+    : `About ${
+        share <= 10 ? '1 in 10' : share <= 33 ? '1 in 3' : '2 in 3'
+      } draws pick one of your custom or starred lists, the rest found lists. Yours may come back after 30 days.`;
+
 const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const { addToast } = useToasts();
   const [saving, setSaving] = useState(false);
@@ -224,6 +232,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
               ].map((o) => (
                 <button
                   key={o.label}
+                  title={shareHint(o.only, o.share)}
                   type="button"
                   onClick={() => {
                     setOwnOnly(o.only);
