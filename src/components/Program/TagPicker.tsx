@@ -1,5 +1,5 @@
 import { PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import useSWR from 'swr';
 
 interface TagPickerProps {
@@ -17,6 +17,30 @@ const norm = (t: string) =>
     .replace(/[^a-z0-9+]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+/** The chip being dragged, so the picker it leaves can drop it */
+let dragging: { from: object; tag: string; remove: () => void } | null = null;
+
+/** For other drop targets (a list's tags): the tag being dragged */
+export const draggedTag = () => dragging?.tag ?? null;
+
+/** Let other chips (a list's tags) be dragged; remove runs on a move */
+export const startTagDrag = (
+  from: object,
+  tag: string,
+  remove: () => void = () => undefined
+) => {
+  dragging = { from, tag, remove };
+};
+/** Take the dragged chip at a drop: its tag and how to remove it */
+export const takeTagDrag = () => {
+  const d = dragging;
+  dragging = null;
+  return d;
+};
+export const endTagDrag = () => {
+  dragging = null;
+};
+
 /** Chosen tags as chips, known tags to pick, and a field for a new one */
 const TagPicker = ({
   tags,
@@ -26,6 +50,8 @@ const TagPicker = ({
 }: TagPickerProps) => {
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
+  const [over, setOver] = useState(false);
+  const self = useRef({});
   const { data } = useSWR<{ tags: { tag: string; count: number }[] }>(
     '/api/v1/program/tags'
   );
@@ -49,11 +75,61 @@ const TagPicker = ({
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-gray-500 bg-gray-700 px-2 py-1.5">
+      <div
+        onDragOver={(e) => {
+          if (!dragging || dragging.from === self.current) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          const d = dragging;
+          if (!d || d.from === self.current) return;
+          dragging = null;
+          if (!chosen.has(norm(d.tag))) onChange([...tags, d.tag]);
+          d.remove();
+        }}
+        className={`flex flex-wrap items-center gap-1.5 rounded-md border bg-gray-700 px-2 py-1.5 ${
+          over ? 'border-orange-500 ring-1 ring-orange-500' : 'border-gray-500'
+        }`}
+      >
         {tags.map((t, i) => (
           <span
             key={`${t}-${i}`}
-            className="flex items-center gap-1 rounded bg-orange-900/50 py-0.5 pl-2 pr-1 text-sm text-orange-100"
+            draggable
+            title="Drag to reorder or to another tag field"
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', t);
+              dragging = {
+                from: self.current,
+                tag: t,
+                remove: () => onChange(tags.filter((_, j) => j !== i)),
+              };
+            }}
+            onDragEnd={() => {
+              dragging = null;
+            }}
+            onDragOver={(e) => {
+              if (dragging?.from === self.current) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const d = dragging;
+              if (!d || d.from !== self.current) return;
+              e.preventDefault();
+              e.stopPropagation();
+              dragging = null;
+              // Move the dragged chip in front of this one
+              const from = tags.indexOf(d.tag);
+              if (from < 0 || from === i) return;
+              const next = tags.filter((_, j) => j !== from);
+              next.splice(from < i ? i - 1 : i, 0, d.tag);
+              onChange(next);
+            }}
+            className="flex cursor-grab items-center gap-1 rounded bg-orange-900/50 py-0.5 pl-2 pr-1 text-sm text-orange-100 active:cursor-grabbing"
           >
             {t}
             <button

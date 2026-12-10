@@ -1,5 +1,10 @@
 import Button from '@app/components/Common/Button';
-import TagPicker from '@app/components/Program/TagPicker';
+import TagPicker, {
+  draggedTag,
+  endTagDrag,
+  startTagDrag,
+  takeTagDrag,
+} from '@app/components/Program/TagPicker';
 import type { FoundList, OwnList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import {
@@ -8,7 +13,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import axios from 'axios';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
@@ -88,6 +93,7 @@ export const FoundRow = ({
   onBlock: () => void;
 }) => {
   const [editing, setEditing] = useState<string[] | null>(null);
+  const [over, setOver] = useState(false);
   const tags = list.tags?.length ? list.tags : list.tag ? [list.tag] : [];
 
   const save = () => {
@@ -97,7 +103,25 @@ export const FoundRow = ({
 
   return (
     <div className={editing ? 'rounded bg-stone-800 pb-2' : ''}>
-      <div className={rowClass}>
+      <div
+        className={`${rowClass} ${over ? 'ring-1 ring-orange-500' : ''}`}
+        onDragOver={(e) => {
+          const tag = draggedTag();
+          if (!tag || tags.includes(tag)) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          const d = takeTagDrag();
+          if (!d || d.from === list || tags.includes(d.tag)) return;
+          e.preventDefault();
+          onRetag([...tags, d.tag]);
+          // Alt / Option moves the tag instead of copying it
+          if (e.altKey) d.remove();
+        }}
+      >
         <div className="min-w-0 max-w-[60%]">
           <ListLink url={list.url} title={list.title} />
         </div>
@@ -113,7 +137,15 @@ export const FoundRow = ({
           {tags.map((t) => (
             <span
               key={t}
-              className="rounded bg-stone-700 px-1.5 text-xs text-gray-300 hover:bg-stone-600 hover:text-white"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', t);
+                startTagDrag(list, t, () =>
+                  onRetag(tags.filter((x) => x !== t))
+                );
+              }}
+              onDragEnd={endTagDrag}
+              className="cursor-grab rounded bg-stone-700 px-1.5 text-xs text-gray-300 hover:bg-stone-600 hover:text-white"
             >
               {t}
             </span>
@@ -184,6 +216,8 @@ const ListsPanel = ({
   onOwnChange,
 }: ListsPanelProps) => {
   const { addToast } = useToasts();
+  const ownRef = useRef(own);
+  ownRef.current = own;
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<
@@ -408,11 +442,14 @@ const ListsPanel = ({
                 }}
                 badge="Custom"
                 blockTitle="Remove from custom lists"
-                onRetag={(next) =>
-                  onOwnChange?.(
-                    own.map((o, j) => (j === i ? { ...o, tags: next } : o))
-                  )
-                }
+                onRetag={(next) => {
+                  // A ref, so a tag move between two custom lists keeps both
+                  const updated = ownRef.current.map((o, j) =>
+                    j === i ? { ...o, tags: next } : o
+                  );
+                  ownRef.current = updated;
+                  onOwnChange?.(updated);
+                }}
                 onBlock={() => onOwnChange?.(own.filter((_, j) => j !== i))}
               />
             ))}
