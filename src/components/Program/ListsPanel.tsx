@@ -404,7 +404,6 @@ const ListsPanel = ({
                   tag: '',
                   tags: l.tags ?? [],
                 }}
-                badge="Mine"
                 blockTitle="Remove from my lists"
                 onRetag={(next) =>
                   onOwnChange?.(
