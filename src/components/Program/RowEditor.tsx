@@ -4,8 +4,9 @@ import ListsPanel, {
   errorText,
   fieldClass,
   ListLink,
-  TagsInput,
+  splitTags,
 } from '@app/components/Program/ListsPanel';
+import TagPicker from '@app/components/Program/TagPicker';
 import type { OwnList, ProgramCollection } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import type { CollectionFormConfig } from '@app/types/collections';
@@ -221,19 +222,18 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
 
           {isEvent ? (
             <div>
-              <label className="text-label">
-                Tags
-                <input
-                  className={`${inputClass} mt-1`}
-                  placeholder="christmas, winter"
-                  value={eventTags}
-                  onChange={(e) => setEventTags(e.target.value)}
+              <div className="text-label">Tags</div>
+              <div className="mt-1">
+                <TagPicker
+                  tags={splitTags(eventTags)}
+                  onChange={(tags) => setEventTags(tags.join(', '))}
                 />
-              </label>
+              </div>
             </div>
           ) : (
             <ProgramSection
               hideEvents
+              tagPicker
               values={values}
               setFieldValue={setFieldValue}
               handleChange={handleChange}
@@ -251,13 +251,17 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                       title={l.title || listNameFromUrl(l.url)}
                     />
                   </div>
-                  <TagsInput
-                    className={`${fieldClass} w-56 shrink-0`}
-                    tags={l.tags ?? []}
-                    onChange={(tags) =>
-                      setOwn(own.map((o, j) => (j === i ? { ...o, tags } : o)))
-                    }
-                  />
+                  <div className="w-80 shrink-0">
+                    <TagPicker
+                      tags={l.tags ?? []}
+                      max={6}
+                      onChange={(tags) =>
+                        setOwn(
+                          own.map((o, j) => (j === i ? { ...o, tags } : o))
+                        )
+                      }
+                    />
+                  </div>
                   <button
                     type="button"
                     aria-label="Remove"

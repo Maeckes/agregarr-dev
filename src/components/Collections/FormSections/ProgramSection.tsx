@@ -1,3 +1,4 @@
+import TagPicker from '@app/components/Program/TagPicker';
 import type {
   CollectionFormConfig,
   CollectionProgramConfig,
@@ -37,6 +38,8 @@ const isValidDay = (spec: string) =>
 interface ProgramSectionProps {
   /** Events are edited on their own (Program page) */
   hideEvents?: boolean;
+  /** Pick tags from the known ones (Program page) */
+  tagPicker?: boolean;
   values: CollectionFormConfig;
   setFieldValue: (
     field: string,
@@ -49,6 +52,7 @@ interface ProgramSectionProps {
 
 const ProgramSection = ({
   hideEvents,
+  tagPicker,
   values,
   setFieldValue,
   handleChange,
@@ -78,16 +82,30 @@ const ProgramSection = ({
         <label htmlFor="randomTheme" className="text-label">
           Theme
         </label>
-        <div className="form-input-field mt-1">
-          <Field
-            type="text"
-            id="randomTheme"
-            name="randomTheme"
-            placeholder="cozy, urban loneliness"
-            onChange={handleChange}
-          />
-        </div>
-        <div className="label-tip">Tags, comma separated.</div>
+        {tagPicker ? (
+          <div className="mt-1">
+            <TagPicker
+              tags={(values.randomTheme ?? '')
+                .split(/[,;|]/)
+                .map((t) => t.trim())
+                .filter(Boolean)}
+              onChange={(tags) => setFieldValue('randomTheme', tags.join(', '))}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="form-input-field mt-1">
+              <Field
+                type="text"
+                id="randomTheme"
+                name="randomTheme"
+                placeholder="cozy, urban loneliness"
+                onChange={handleChange}
+              />
+            </div>
+            <div className="label-tip">Tags, comma separated.</div>
+          </>
+        )}
       </div>
 
       <div>
@@ -95,34 +113,56 @@ const ProgramSection = ({
           Rotate themes
         </label>
         <div className="mt-1 flex items-start gap-3">
-          <textarea
-            id="programRotation"
-            rows={3}
-            className="flex-1 rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white"
-            placeholder={'drama\nthriller\ncomedy'}
-            value={(rotation?.themes ?? []).join('\n')}
-            onChange={(e) =>
-              setProgram({
-                ...program,
-                rotation: {
-                  everyDays: rotation?.everyDays ?? 7,
-                  anchor: rotation?.anchor,
-                  shuffle: rotation?.shuffle,
-                  themes: e.target.value.split('\n'),
-                },
-              })
-            }
-            onBlur={() =>
-              rotation &&
-              setProgram({
-                ...program,
-                rotation: {
-                  ...rotation,
-                  themes: rotation.themes.map((t) => t.trim()).filter(Boolean),
-                },
-              })
-            }
-          />
+          {tagPicker ? (
+            <div className="min-w-0 flex-1">
+              <TagPicker
+                tags={rotation?.themes ?? []}
+                placeholder="Add theme"
+                onChange={(themes) =>
+                  setProgram({
+                    ...program,
+                    rotation: {
+                      everyDays: rotation?.everyDays ?? 7,
+                      anchor: rotation?.anchor,
+                      shuffle: rotation?.shuffle,
+                      themes,
+                    },
+                  })
+                }
+              />
+            </div>
+          ) : (
+            <textarea
+              id="programRotation"
+              rows={3}
+              className="flex-1 rounded-md border border-gray-500 bg-gray-700 px-3 py-2 text-sm text-white"
+              placeholder={'drama\nthriller\ncomedy'}
+              value={(rotation?.themes ?? []).join('\n')}
+              onChange={(e) =>
+                setProgram({
+                  ...program,
+                  rotation: {
+                    everyDays: rotation?.everyDays ?? 7,
+                    anchor: rotation?.anchor,
+                    shuffle: rotation?.shuffle,
+                    themes: e.target.value.split('\n'),
+                  },
+                })
+              }
+              onBlur={() =>
+                rotation &&
+                setProgram({
+                  ...program,
+                  rotation: {
+                    ...rotation,
+                    themes: rotation.themes
+                      .map((t) => t.trim())
+                      .filter(Boolean),
+                  },
+                })
+              }
+            />
+          )}
           <div className="flex items-center gap-2 whitespace-nowrap text-sm text-gray-300">
             every
             <input

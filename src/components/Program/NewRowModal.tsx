@@ -2,6 +2,7 @@ import ProgramSection, {
   PRESETS,
 } from '@app/components/Collections/FormSections/ProgramSection';
 import Modal from '@app/components/Common/Modal';
+import TagPicker from '@app/components/Program/TagPicker';
 import type { CollectionFormConfig } from '@app/types/collections';
 import axios from 'axios';
 import { Formik } from 'formik';
@@ -243,17 +244,18 @@ const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
                     </div>
                   </div>
                   <div>
-                    <label className="text-label">
-                      Tags
-                      <input
-                        className={fieldClass}
-                        placeholder="christmas, winter"
-                        value={v.randomTheme ?? ''}
-                        onChange={(e) =>
-                          setFieldValue('randomTheme', e.target.value)
+                    <div className="text-label">Tags</div>
+                    <div className="mt-1">
+                      <TagPicker
+                        tags={(v.randomTheme ?? '')
+                          .split(',')
+                          .map((t) => t.trim())
+                          .filter(Boolean)}
+                        onChange={(tags) =>
+                          setFieldValue('randomTheme', tags.join(', '))
                         }
                       />
-                    </label>
+                    </div>
                     <div className="label-tip">
                       Days: 24-12, easter, pentecost, advent1, thanksgiving,
                       with +N or -N.
@@ -262,6 +264,7 @@ const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
                 </>
               ) : (
                 <ProgramSection
+                  tagPicker
                   values={v}
                   setFieldValue={setFieldValue}
                   handleChange={handleChange}

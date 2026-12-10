@@ -1,4 +1,5 @@
 import Button from '@app/components/Common/Button';
+import TagPicker from '@app/components/Program/TagPicker';
 import type { FoundList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import {
@@ -7,7 +8,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import axios from 'axios';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
@@ -84,46 +85,27 @@ export const FoundRow = ({
   onRetag: (tags: string[]) => void;
   onBlock: () => void;
 }) => {
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (editing) input.current?.focus();
-  }, [editing]);
+  const [editing, setEditing] = useState<string[] | null>(null);
   const tags = list.tags?.length ? list.tags : [list.tag];
 
-  const commit = () => {
-    setEditing(false);
-    const next = splitTags(text);
-    if (next.join(',') !== tags.join(',')) onRetag(next);
+  const save = () => {
+    if (editing && editing.join(',') !== tags.join(',')) onRetag(editing);
+    setEditing(null);
   };
 
   return (
-    <div className={rowClass}>
-      <div className="min-w-0 max-w-[60%]">
-        <ListLink url={list.url} title={list.title} />
-      </div>
-      {badge && <span className="shrink-0 text-xs text-gray-500">{badge}</span>}
-      {editing ? (
-        <input
-          ref={input}
-          className="w-48 rounded border border-gray-500 bg-gray-700 px-2 py-0.5 text-xs text-white"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') setEditing(false);
-          }}
-        />
-      ) : (
+    <div className={editing ? 'rounded bg-stone-800 pb-2' : ''}>
+      <div className={rowClass}>
+        <div className="min-w-0 max-w-[60%]">
+          <ListLink url={list.url} title={list.title} />
+        </div>
+        {badge && (
+          <span className="shrink-0 text-xs text-gray-500">{badge}</span>
+        )}
         <button
           type="button"
           title="Change tags"
-          onClick={() => {
-            setText(tags.join(', '));
-            setEditing(true);
-          }}
+          onClick={() => setEditing(editing ? null : tags)}
           className="flex shrink-0 gap-1"
         >
           {tags.map((t) => (
@@ -135,16 +117,33 @@ export const FoundRow = ({
             </span>
           ))}
         </button>
+        <button
+          type="button"
+          aria-label="Block"
+          title="Never show this list"
+          onClick={onBlock}
+          className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
+        >
+          <XMarkIcon className="h-4 w-4" />
+        </button>
+      </div>
+      {editing && (
+        <div className="space-y-2 px-2 pt-1">
+          <TagPicker tags={editing} onChange={setEditing} />
+          <div className="flex gap-2">
+            <Button buttonType="primary" buttonSize="sm" onClick={save}>
+              Save tags
+            </Button>
+            <Button
+              buttonType="default"
+              buttonSize="sm"
+              onClick={() => setEditing(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
       )}
-      <button
-        type="button"
-        aria-label="Block"
-        title="Never show this list"
-        onClick={onBlock}
-        className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
-      >
-        <XMarkIcon className="h-4 w-4" />
-      </button>
     </div>
   );
 };
