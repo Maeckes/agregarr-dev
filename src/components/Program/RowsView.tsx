@@ -180,6 +180,7 @@ const RowsView = ({
                         )}
                         <span className="ml-1">
                           {c.type === 'mdblist' ? 'MDBList' : 'Letterboxd'}
+                          {c.libraryName ? ` → ${c.libraryName}` : ''}
                         </span>
                         <span>
                           ·{' '}
