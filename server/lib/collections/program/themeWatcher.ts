@@ -2,6 +2,7 @@ import {
   resolveActiveTheme,
   type CollectionProgram,
 } from '@server/lib/collections/program/schedule';
+import { TimeRestrictionUtils } from '@server/lib/collections/utils/TimeRestrictionUtils';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 
@@ -12,6 +13,9 @@ interface WatchedConfig {
   randomTheme?: string;
   program?: CollectionProgram;
   customSyncSchedule?: { enabled?: boolean };
+  timeRestriction?: Parameters<
+    typeof TimeRestrictionUtils.evaluateTimeRestriction
+  >[0];
   lastProgramThemeKey?: string;
 }
 
@@ -41,6 +45,9 @@ export async function syncRowsWithNewTheme(now: Date = new Date()) {
       c.subtype === 'random' &&
       c.customSyncSchedule?.enabled &&
       hasProgram(c) &&
+      // A row that is off today draws on its first day back
+      TimeRestrictionUtils.evaluateTimeRestriction(c.timeRestriction, now)
+        .isActive &&
       programThemeKey(c, now) !== (c.lastProgramThemeKey ?? null)
   );
   if (due.length === 0) return 0;

@@ -178,6 +178,28 @@ export class RandomListManager {
   /**
    * Initialize the RandomListManager with the config directory
    */
+  private static jsonCache = new Map<
+    string,
+    { mtimeMs: number; size: number; data: unknown }
+  >();
+
+  /**
+   * Parse a pool or cache file once per change: the Program page reads the
+   * same files for every tag and row. Writes replace the file (rename), so
+   * a new mtime or size means new data.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private static readJsonFile(file: string): any {
+    const stat = fs.statSync(file);
+    const hit = this.jsonCache.get(file);
+    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+      return hit.data;
+    }
+    const data = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    this.jsonCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, data });
+    return data;
+  }
+
   public static initialize(configDirectory: string): void {
     this.configDir = path.join(configDirectory, 'random-lists');
 
@@ -411,6 +433,55 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /**
    * Get a random URL with title for a given source type with optional media type validation
    */
+  /** Rows whose next sync should draw even while they are off today */
+  private static drawRequests = new Map<string, number>();
+
+  /** A manual sync ("draw now") draws a new list even on a day off */
+  public static requestDraw(configId: string): void {
+    this.drawRequests.set(configId, Date.now());
+  }
+
+  /**
+   * A row that is off today keeps its current list instead of drawing:
+   * nobody sees it, and the draw would use up a list for nothing.
+   */
+  private static async keptDraw(
+    configId?: string
+  ): Promise<{ url: string; title: string } | null> {
+    if (!configId) return null;
+    // Valid for every library of the row during this manual sync
+    const requested = Array.from(this.drawRequests.entries()).some(
+      ([id, at]) =>
+        Date.now() - at < 30 * 60 * 1000 &&
+        (configId === id || configId.startsWith(`${id}-`))
+    );
+    if (requested) return null;
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const configs = getSettings().plex.collectionConfigs || [];
+      const entry = this.resolveConfigEntry(configs, configId);
+      const cfg = entry?.config as
+        | {
+            isActive?: boolean;
+            lastRandomUrl?: string;
+            lastRandomTitle?: string;
+          }
+        | undefined;
+      if (!cfg || cfg.isActive !== false || !cfg.lastRandomUrl) return null;
+      logger.info('Row is off today, keeping its current list', {
+        label: 'RandomListManager',
+        configId,
+        url: cfg.lastRandomUrl,
+      });
+      return {
+        url: cfg.lastRandomUrl,
+        title: cfg.lastRandomTitle || cfg.lastRandomUrl,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public static async getRandomUrlWithTitle(
     sourceType: RandomListSource,
     maxItems: number,
@@ -419,6 +490,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     configId?: string,
     theme?: string
   ): Promise<{ url: string; title: string } | null> {
+    const kept = await this.keptDraw(configId);
+    if (kept) return kept;
     // Re-draw when the title shows a chart (trending, popular, ...) or a
     // language other than English/German. A skipped list stays claimed for
     // this sync run, so the next draw prefers another one.
@@ -2057,7 +2130,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const file = this.letterboxdPoolPath();
     if (!file || !fs.existsSync(file)) return empty;
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const parsed = this.readJsonFile(file);
       return {
         urls: Array.isArray(parsed.urls)
           ? parsed.urls.filter((u: unknown) => typeof u === 'string')
@@ -2089,6 +2162,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(pool));
       fs.renameSync(tmp, file);
+      this.jsonCache.delete(file);
     } catch (error) {
       logger.warn('Failed to persist Letterboxd pool', {
         label: 'RandomListManager',
@@ -2270,7 +2344,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const file = this.mdblistPoolPath();
     if (!file || !fs.existsSync(file)) return empty;
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const parsed = this.readJsonFile(file);
       return {
         lists: Array.isArray(parsed.lists)
           ? parsed.lists.filter(
@@ -2303,6 +2377,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(pool));
       fs.renameSync(tmp, file);
+      this.jsonCache.delete(file);
     } catch (error) {
       logger.warn('Failed to persist MDBList pool', {
         label: 'RandomListManager',
@@ -2530,7 +2605,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const file = this.themeCachePath(sourceType);
     if (!file || !fs.existsSync(file)) return {};
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const parsed = this.readJsonFile(file);
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
@@ -2547,6 +2622,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(cache));
       fs.renameSync(tmp, file);
+      this.jsonCache.delete(file);
     } catch (error) {
       logger.warn(`Failed to persist ${sourceType} theme cache`, {
         label: 'RandomListManager',
@@ -2704,7 +2780,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const file = this.listLibraryPath();
     if (!file || !fs.existsSync(file)) return {};
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const parsed = this.readJsonFile(file);
       return parsed?.lists && typeof parsed.lists === 'object'
         ? parsed.lists
         : {};
@@ -2719,6 +2795,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ lists }, null, 2));
     fs.renameSync(tmp, file);
+    this.jsonCache.delete(file);
   }
 
   /**

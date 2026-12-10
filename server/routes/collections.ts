@@ -2241,6 +2241,12 @@ collectionsRoutes.post('/:id/sync', isAuthenticated(), async (req, res) => {
       });
     }
 
+    // A manual sync draws a new random list even on the row's day off
+    const { RandomListManager } = await import(
+      '@server/lib/collections/utils/RandomListManager'
+    );
+    RandomListManager.requestDraw(id);
+
     logger.info(
       `Starting manual sync for collection: ${collectionConfig.name}`,
       {

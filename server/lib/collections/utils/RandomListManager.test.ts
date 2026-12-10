@@ -548,3 +548,57 @@ describe('list library (re-tag and block)', () => {
     expect(RandomListManager.readListLibrary()).toEqual({});
   });
 });
+
+describe('rows that are off today', () => {
+  afterEach(() => {
+    state.settings = undefined;
+  });
+
+  const offRow = {
+    id: 'row1',
+    isActive: false,
+    lastRandomUrl: 'https://letterboxd.com/a/list/kept/',
+    lastRandomTitle: 'Kept list',
+  };
+
+  it('keep their current list instead of drawing', async () => {
+    const { RandomListManager } = await import('./RandomListManager');
+    state.settings = { plex: { collectionConfigs: [offRow] } };
+    await expect(
+      RandomListManager.getRandomUrlWithTitle(
+        'letterboxd',
+        9999,
+        'movie',
+        undefined,
+        'row1-lib2'
+      )
+    ).resolves.toEqual({
+      url: 'https://letterboxd.com/a/list/kept/',
+      title: 'Kept list',
+    });
+  });
+
+  it('draw on a manual sync', async () => {
+    const { RandomListManager } = await import('./RandomListManager');
+    state.settings = {
+      main: {},
+      plex: { collectionConfigs: [{ ...offRow, id: 'row2' }] },
+    };
+    RandomListManager.requestDraw('row2');
+    const spy = vi
+      .spyOn(
+        RandomListManager as unknown as { getRandomUrl: () => unknown },
+        'getRandomUrl'
+      )
+      .mockResolvedValue(null);
+    await RandomListManager.getRandomUrlWithTitle(
+      'letterboxd',
+      9999,
+      'movie',
+      undefined,
+      'row2'
+    );
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
