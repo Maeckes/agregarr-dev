@@ -197,6 +197,7 @@ const strippedFields = [
   'isPromotedToHub',
   'randomListHistory',
   'lastRandomTitle',
+  'lastProgramThemeKey',
 ] as const satisfies readonly (keyof CollectionConfig)[];
 
 type PortableField = (typeof portableFields)[number];

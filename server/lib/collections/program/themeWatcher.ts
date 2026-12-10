@@ -1,0 +1,66 @@
+import {
+  resolveActiveTheme,
+  type CollectionProgram,
+} from '@server/lib/collections/program/schedule';
+import { getSettings } from '@server/lib/settings';
+import logger from '@server/logger';
+
+interface WatchedConfig {
+  id: string;
+  name?: string;
+  subtype?: string;
+  randomTheme?: string;
+  program?: CollectionProgram;
+  customSyncSchedule?: { enabled?: boolean };
+  lastProgramThemeKey?: string;
+}
+
+/** What a row should show now: theme and event, '' when off air */
+export function programThemeKey(
+  config: Pick<WatchedConfig, 'program' | 'randomTheme'>,
+  now: Date = new Date()
+): string {
+  const active = resolveActiveTheme(config.program, config.randomTheme, now);
+  return active ? `${active.eventName ?? ''}|${active.theme}` : '';
+}
+
+const hasProgram = (c: WatchedConfig) =>
+  !!(c.program?.events?.length || c.program?.rotation?.themes?.length);
+
+/**
+ * Random rows with their own sync interval only redraw on that interval, so
+ * a new genre of the day or an event start would wait for it. Queue a draw
+ * for every such row whose theme changed since it last drew.
+ */
+export async function syncRowsWithNewTheme(now: Date = new Date()) {
+  const settings = getSettings();
+  const configs = (settings.plex.collectionConfigs ??
+    []) as unknown as WatchedConfig[];
+  const due = configs.filter(
+    (c) =>
+      c.subtype === 'random' &&
+      c.customSyncSchedule?.enabled &&
+      hasProgram(c) &&
+      programThemeKey(c, now) !== (c.lastProgramThemeKey ?? null)
+  );
+  if (due.length === 0) return 0;
+
+  for (const c of due) {
+    (c as { lastProgramThemeKey?: string }).lastProgramThemeKey =
+      programThemeKey(c, now);
+  }
+  settings.save();
+
+  const { IndividualCollectionScheduler } = await import(
+    '@server/lib/collections/services/IndividualCollectionScheduler'
+  );
+  for (const c of due) {
+    logger.info(`Program theme changed, drawing "${c.name}" again`, {
+      label: 'Program',
+      configId: c.id,
+      theme: c.lastProgramThemeKey,
+    });
+    void IndividualCollectionScheduler.syncNowOnce(c.id);
+  }
+  return due.length;
+}

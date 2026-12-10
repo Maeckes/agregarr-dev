@@ -270,7 +270,20 @@ export const startJobs = (): void => {
         logger.info('Starting scheduled job: Collections Quick Sync', {
           label: 'Jobs',
         });
-        return collectionsQuickSync.run();
+        const result = await collectionsQuickSync.run();
+        // Rows whose genre of the day or event changed draw again now
+        try {
+          const { syncRowsWithNewTheme } = await import(
+            '@server/lib/collections/program/themeWatcher'
+          );
+          await syncRowsWithNewTheme();
+        } catch (error) {
+          logger.warn('Program theme check failed', {
+            label: 'Jobs',
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return result;
       })
     ),
     running: () => collectionsQuickSync.status.running,
