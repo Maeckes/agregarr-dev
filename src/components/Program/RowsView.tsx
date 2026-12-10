@@ -158,7 +158,7 @@ const RowsView = ({
                         {name}
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
-                        {mine && <Badge>My lists only</Badge>}
+                        {mine && <Badge>Custom lists only</Badge>}
                         {rowTags(c)
                           .slice(0, 8)
                           .map((t) => (
