@@ -47,6 +47,7 @@ interface ConfigLike {
   lastRandomTitle?: string;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
+  favoriteShare?: number;
   programLabel?: string;
   lastRandomDrawnAt?: string;
   lastSyncedAt?: string;
@@ -265,6 +266,7 @@ function summary(c: ConfigLike) {
         Date.parse(c.lastSyncedAt) < Date.parse(c.lastRandomDrawnAt)),
     ownLists: c.ownLists ?? [],
     ownListsOnly: !!c.ownListsOnly,
+    favoriteShare: c.favoriteShare ?? 33,
     label: c.programLabel ?? '',
     blockedLists: c.blockedLists ?? [],
     title:
@@ -307,6 +309,13 @@ function applyUpdate(
   }
   if (body.ownListsOnly !== undefined) {
     updated.ownListsOnly = body.ownListsOnly === true;
+  }
+  if (body.favoriteShare !== undefined) {
+    const share = Number(body.favoriteShare);
+    if (!Number.isFinite(share) || share < 0 || share > 100) {
+      throw new ProgramValidationError('favoriteShare must be 0 to 100');
+    }
+    updated.favoriteShare = Math.round(share);
   }
   if (body.blockedLists !== undefined) {
     if (

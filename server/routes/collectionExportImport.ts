@@ -43,6 +43,7 @@ const portableFields = [
   'randomTheme',
   'ownLists',
   'ownListsOnly',
+  'favoriteShare',
   'programLabel',
   'blockedLists',
   'program',

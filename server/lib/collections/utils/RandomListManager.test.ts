@@ -602,3 +602,40 @@ describe('rows that are off today', () => {
     spy.mockRestore();
   });
 });
+
+describe('custom and starred lists', () => {
+  const rank = (
+    RandomListManager as unknown as {
+      rankRandomCandidates: (
+        urls: string[],
+        usage: unknown,
+        random?: () => number
+      ) => { ranked: string[] };
+    }
+  ).rankRandomCandidates.bind(RandomListManager);
+  const urls = Array.from(
+    { length: 20 },
+    (_, i) => `https://letterboxd.com/u/list/l${i}/`
+  );
+  const usage = (share: number) => ({
+    inUse: new Set<string>(),
+    coolingDown: new Set<string>(),
+    lastUsed: new Map<string, number>(),
+    favorites: new Set([normalizeListUrl(urls[17])]),
+    favoriteShare: share,
+  });
+
+  it('go first on a share of the draws', () => {
+    expect(rank(urls, usage(33), () => 0.1).ranked[0]).toBe(urls[17]);
+  });
+
+  it('compete normally on the other draws', () => {
+    const firsts = new Set(
+      Array.from(
+        { length: 30 },
+        () => rank(urls, usage(33), () => 0.9).ranked[0]
+      )
+    );
+    expect(firsts.size).toBeGreaterThan(1);
+  });
+});

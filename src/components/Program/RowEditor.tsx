@@ -40,6 +40,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
     return [...api.slice(1), api[0]];
   });
   const [ownOnly, setOwnOnly] = useState(!!collection.ownListsOnly);
+  const [share, setShare] = useState(collection.favoriteShare ?? 33);
   const [own, setOwn] = useState<OwnList[]>(collection.ownLists ?? []);
   const [blocked, setBlocked] = useState<string[]>(
     collection.blockedLists ?? []
@@ -99,6 +100,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             weekdays: isEvent || apiDays.every(Boolean) ? null : apiDays,
             ownLists: own,
             ownListsOnly: ownOnly,
+            favoriteShare: share,
             blockedLists: blocked,
           });
           // Draw a list that fits the new settings right away
@@ -195,18 +197,23 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
           </div>
 
           <div>
-            <div className="text-label">Lists</div>
+            <div className="text-label">Custom &amp; starred lists</div>
             <div className="mt-1 inline-flex rounded-md bg-stone-800 p-0.5">
               {[
-                { value: false, label: 'Found by tags + custom' },
-                { value: true, label: 'Only custom lists' },
+                { only: false, share: 10, label: 'Rarely' },
+                { only: false, share: 33, label: 'Sometimes' },
+                { only: false, share: 66, label: 'Often' },
+                { only: true, share, label: 'Only' },
               ].map((o) => (
                 <button
                   key={o.label}
                   type="button"
-                  onClick={() => setOwnOnly(o.value)}
+                  onClick={() => {
+                    setOwnOnly(o.only);
+                    setShare(o.share);
+                  }}
                   className={`rounded px-3 py-1.5 text-sm ${
-                    ownOnly === o.value
+                    ownOnly === o.only && (o.only || share === o.share)
                       ? 'bg-stone-600 font-semibold text-white'
                       : 'text-gray-400 hover:text-white'
                   }`}

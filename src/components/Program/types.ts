@@ -27,6 +27,8 @@ export interface ProgramCollection {
   drawing?: boolean;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
+  /** % of draws that prefer custom and starred lists */
+  favoriteShare?: number;
   blockedLists?: string[];
   /** index = Date.getDay(); null = every day */
   weekdays?: boolean[] | null;

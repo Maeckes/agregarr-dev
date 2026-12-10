@@ -436,6 +436,11 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /**
    * Get a random URL with title for a given source type with optional media type validation
    */
+  /** Share of draws (%) that prefer the user's own and kept lists */
+  private static readonly DEFAULT_FAVORITE_SHARE = 33;
+  /** Days before the user's own and kept lists may come back */
+  private static readonly FAVORITE_COOLDOWN_DAYS = 30;
+
   /** Out-of-season lists skipped per draw without using up a draw */
   private static readonly MAX_SEASON_SKIPS = 10;
 
@@ -1019,10 +1024,15 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     inUse: Set<string>;
     coolingDown: Set<string>;
     lastUsed: Map<string, number>;
+    favorites: Set<string>;
+    favoriteShare: number;
   }> {
     const inUse = new Set<string>();
     const coolingDown = new Set<string>();
     const lastUsed = new Map<string, number>();
+    // The user's lists: the row's custom lists and lists kept in the library
+    const favorites = new Set<string>();
+    let favoriteShare = this.DEFAULT_FAVORITE_SHARE;
     try {
       const { getSettings } = await import('@server/lib/settings');
       const configs = (getSettings().plex.collectionConfigs || []) as {
@@ -1089,6 +1099,34 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           coolingDown.add(key);
           if (!lastUsed.has(key)) lastUsed.set(key, Date.now());
         }
+
+        const rowCfg = own.config as {
+          ownLists?: { url: string }[];
+          favoriteShare?: number;
+        };
+        for (const l of rowCfg.ownLists ?? [])
+          favorites.add(normalizeListUrl(l.url));
+        if (
+          typeof rowCfg.favoriteShare === 'number' &&
+          rowCfg.favoriteShare >= 0 &&
+          rowCfg.favoriteShare <= 100
+        ) {
+          favoriteShare = rowCfg.favoriteShare;
+        }
+      }
+      for (const [key, e] of Object.entries(this.readListLibrary())) {
+        if (e.tags?.length && !e.blocked) favorites.add(key);
+      }
+      // Favorites come back sooner than found lists
+      const favoriteCutoff =
+        Date.now() - this.FAVORITE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+      for (const key of favorites) {
+        if (
+          coolingDown.has(key) &&
+          (lastUsed.get(key) ?? Date.now()) < favoriteCutoff
+        ) {
+          coolingDown.delete(key);
+        }
       }
     } catch (error) {
       logger.debug('Failed to read random list usage', {
@@ -1097,7 +1135,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    return { inUse, coolingDown, lastUsed };
+    return { inUse, coolingDown, lastUsed, favorites, favoriteShare };
   }
 
   /**
@@ -1112,7 +1150,10 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       inUse: Set<string>;
       coolingDown: Set<string>;
       lastUsed: Map<string, number>;
-    }
+      favorites?: Set<string>;
+      favoriteShare?: number;
+    },
+    random: () => number = Math.random
   ): { ranked: string[]; freshCount: number } {
     const shuffle = <T>(arr: T[]): T[] => {
       for (let i = arr.length - 1; i > 0; i--) {
@@ -1135,9 +1176,19 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const lru = (a: string, b: string) =>
       (usage.lastUsed.get(normalizeListUrl(a)) ?? 0) -
       (usage.lastUsed.get(normalizeListUrl(b)) ?? 0);
+    // Now and then (favoriteShare %) the user's own lists go first
+    const favoritesFirst =
+      !!usage.favorites?.size &&
+      random() * 100 < (usage.favoriteShare ?? this.DEFAULT_FAVORITE_SHARE);
+    const isFavorite = (u: string) =>
+      !!usage.favorites?.has(normalizeListUrl(u));
+    const freshOrder = shuffle(fresh);
+    if (favoritesFirst) {
+      freshOrder.sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)));
+    }
     return {
       ranked: [
-        ...shuffle(fresh),
+        ...freshOrder,
         ...shuffle(cooling).sort(lru),
         ...shuffle(inUse),
         ...shuffle(claimed),
