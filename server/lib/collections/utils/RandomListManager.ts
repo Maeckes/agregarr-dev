@@ -714,12 +714,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const mine = own.filter((l) => l.url.includes(host));
     let fitting = mine;
     if (theme?.trim()) {
-      const { themeTags } = await import(
+      const { themeTags, flatTags, tagMatches } = await import(
         '@server/lib/collections/program/schedule'
       );
-      const wanted = new Set(themeTags(theme));
+      const wanted = themeTags(theme);
       const tagged = mine.filter((l) =>
-        themeTags((l.tags ?? []).join(',')).some((t) => wanted.has(t))
+        wanted.some((w) => tagMatches(w, flatTags(l.tags ?? [])))
       );
       const untagged = mine.filter((l) => !(l.tags ?? []).length);
       fitting = tagged.length > 0 ? tagged : ownOnly ? mine : untagged;
@@ -2549,7 +2549,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       result.push(item);
     }
     for (const tag of tags) {
-      for (const url of cache[tag]?.urls ?? []) {
+      for (const url of this.cachedTagUrls(cache, tag)) {
         const key = normalizeListUrl(url);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -2628,6 +2628,24 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       this.getThemeTagUrls('mdblist', tag),
     ]);
     return this.getTagLists(tag).length;
+  }
+
+  /** Cached lists of a tag; "a+b" keeps the lists found under both */
+  private static cachedTagUrls(
+    cache: Record<string, { urls: string[] }>,
+    tag: string
+  ): string[] {
+    const parts = tag.split('+');
+    if (parts.length === 1) return cache[tag]?.urls ?? [];
+    return this.intersectUrls(parts.map((p) => cache[p]?.urls ?? []));
+  }
+
+  private static intersectUrls(lists: string[][]): string[] {
+    const [first = [], ...rest] = lists;
+    const others = rest.map((l) => new Set(l.map(normalizeListUrl)));
+    return first.filter((url) =>
+      others.every((set) => set.has(normalizeListUrl(url)))
+    );
   }
 
   private static listLibraryPath(): string | null {
@@ -2716,7 +2734,6 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     targetMediaType?: 'movie' | 'tv'
   ): { url: string; title: string; tag: string; tags: string[] }[] {
     const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
-    const wanted = new Set(tags);
     const media = targetMediaType === 'tv' ? 'show' : 'movie';
     const result: {
       url: string;
@@ -2726,7 +2743,10 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     }[] = [];
     for (const e of Object.values(this.readListLibrary())) {
       if (e.blocked || !e.url.includes(host)) continue;
-      const hit = (e.tags ?? []).find((t) => wanted.has(t));
+      const own = new Set(
+        (e.tags ?? []).flatMap((t) => t.split('+')).filter(Boolean)
+      );
+      const hit = tags.find((t) => t.split('+').every((part) => own.has(part)));
       if (!hit) continue;
       if (targetMediaType && e.mediatype && e.mediatype !== media) continue;
       if (sourceType === 'letterboxd' && targetMediaType === 'tv') continue;
@@ -2849,6 +2869,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     sourceType: 'letterboxd' | 'mdblist',
     tag: string
   ): Promise<string[]> {
+    if (tag.includes('+')) {
+      const pools = await Promise.all(
+        tag.split('+').map((part) => this.getThemeTagUrls(sourceType, part))
+      );
+      return this.intersectUrls(pools);
+    }
     const cached = this.readThemeCache(sourceType)[tag];
     if (cached && Date.now() - cached.at < this.THEME_TTL) return cached.urls;
 

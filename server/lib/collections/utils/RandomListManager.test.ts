@@ -510,6 +510,33 @@ describe('list library (re-tag and block)', () => {
     expect(xmasLists.map((l) => [l.url, l.tag])).toEqual([[xmas, 'christmas']]);
   });
 
+  it('a plus keeps only lists found under both tags', async () => {
+    fs.writeFileSync(
+      path.join(dir, 'letterboxd-themes.json'),
+      JSON.stringify({
+        comedy: { at: Date.now(), urls: [cozy, xmas] },
+        crime: { at: Date.now(), urls: [xmas, other] },
+      })
+    );
+    const { themeTags } = await import(
+      '@server/lib/collections/program/schedule'
+    );
+    expect(themeTags('Crime + Comedy, cozy')).toEqual(['comedy+crime', 'cozy']);
+    expect(
+      RandomListManager.getFoundThemeLists('letterboxd', ['comedy+crime']).map(
+        (l) => l.url
+      )
+    ).toEqual([xmas]);
+    await RandomListManager.updateListLibrary(other, {
+      tags: ['comedy', 'crime'],
+    });
+    expect(
+      RandomListManager.getFoundThemeLists('letterboxd', ['comedy+crime']).map(
+        (l) => l.url
+      )
+    ).toEqual([other, xmas]);
+  });
+
   it('blocks a list everywhere and can allow it again', async () => {
     await RandomListManager.updateListLibrary(other, { blocked: true });
     expect(

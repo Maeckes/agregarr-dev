@@ -176,24 +176,43 @@ export function resolveActiveTheme(
   return null;
 }
 
-/** "Cozy, christmas movies" -> ["cozy", "christmas-movies"] (Letterboxd tag slugs) */
+const tagSlug = (t: string) =>
+  t
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/**
+ * "Cozy, christmas movies, comedy + crime" ->
+ * ["cozy", "christmas-movies", "comedy+crime"] (Letterboxd tag slugs).
+ * A comma joins pools (or), a plus asks for lists in all of them (and).
+ */
 export function themeTags(theme: string): string[] {
   return Array.from(
     new Set(
       theme
         .split(/[,;|]/)
         .map((t) =>
-          t
-            .trim()
-            .toLowerCase()
-            .normalize('NFKD')
-            .replace(/[̀-ͯ]/g, '')
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '')
+          Array.from(new Set(t.split('+').map(tagSlug).filter(Boolean)))
+            .sort()
+            .join('+')
         )
         .filter(Boolean)
     )
   );
+}
+
+/** The single tags of a tag list, "comedy+crime" counting as both */
+export function flatTags(tags: string[]): Set<string> {
+  return new Set(themeTags(tags.join(',')).flatMap((t) => t.split('+')));
+}
+
+/** Whether a list with these tags belongs to a theme tag ("a+b": both) */
+export function tagMatches(tag: string, listTags: Set<string>): boolean {
+  return tag.split('+').every((part) => listTags.has(part));
 }
 
 /** Program with events but no rotation or default theme: an event-only row */

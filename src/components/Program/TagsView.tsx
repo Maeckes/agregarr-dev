@@ -28,8 +28,7 @@ interface TagList extends FoundList {
 
 const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
 
-/** Same form as the server's tags: "Hidden Gems" -> "hidden-gems" */
-const slug = (text: string) =>
+const part = (text: string) =>
   text
     .trim()
     .toLowerCase()
@@ -37,6 +36,12 @@ const slug = (text: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+
+/** Same form as the server's tags: "Comedy + Crime" -> "comedy+crime" */
+const slug = (text: string) =>
+  Array.from(new Set(text.split('+').map(part).filter(Boolean)))
+    .sort()
+    .join('+');
 
 const sourceBadge = (l: { source?: string; url: string; mediatype?: string }) =>
   `${l.url.includes('mdblist.com') ? 'MDBList' : 'Letterboxd'}${
