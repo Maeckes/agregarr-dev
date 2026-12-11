@@ -49,6 +49,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   });
   const [ownOnly, setOwnOnly] = useState(!!collection.ownListsOnly);
   const [share, setShare] = useState(collection.favoriteShare ?? 33);
+  const [every, setEvery] = useState(collection.newListEvery ?? 'sync');
   const [own, setOwn] = useState<OwnList[]>(collection.ownLists ?? []);
   const [blocked, setBlocked] = useState<string[]>(
     collection.blockedLists ?? []
@@ -126,6 +127,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             ownLists: own,
             ownListsOnly: ownOnly,
             favoriteShare: share,
+            newListEvery: every,
             blockedLists: blocked,
           });
           // Draw a list that fits the new settings right away
@@ -219,6 +221,35 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                 </div>
               </div>
             )}
+          </div>
+
+          <div>
+            <div className="text-label">New list</div>
+            <div className="mt-1 inline-flex rounded-md bg-stone-800 p-0.5">
+              {(
+                [
+                  { value: 'sync', label: 'Every sync' },
+                  { value: 'day', label: 'Daily' },
+                  { value: 'week', label: 'Weekly' },
+                  ...(every === 'custom'
+                    ? [{ value: 'custom', label: 'Own schedule' }]
+                    : []),
+                ] as { value: typeof every; label: string }[]
+              ).map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  onClick={() => setEvery(o.value)}
+                  className={`rounded px-3 py-1.5 text-sm ${
+                    every === o.value
+                      ? 'bg-stone-600 font-semibold text-white'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>

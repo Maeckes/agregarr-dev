@@ -27,6 +27,8 @@ export interface ProgramCollection {
   drawing?: boolean;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
+  /** How often the row draws a new list */
+  newListEvery?: 'sync' | 'day' | 'week' | 'custom';
   /** % of draws that prefer custom and starred lists */
   favoriteShare?: number;
   blockedLists?: string[];

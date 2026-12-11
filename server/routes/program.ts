@@ -52,6 +52,12 @@ interface ConfigLike {
   ownListsOnly?: boolean;
   favoriteShare?: number;
   nextRandomUrl?: string;
+  customSyncSchedule?: {
+    enabled?: boolean;
+    scheduleType?: string;
+    preset?: string;
+    [key: string]: unknown;
+  };
   programLabel?: string;
   lastRandomDrawnAt?: string;
   lastSyncedAt?: string;
@@ -282,6 +288,8 @@ function summary(c: ConfigLike) {
         Date.parse(c.lastSyncedAt) < Date.parse(c.lastRandomDrawnAt)),
     ownLists: c.ownLists ?? [],
     ownListsOnly: !!c.ownListsOnly,
+    // How often the row draws a new list: its own schedule, else every sync
+    newListEvery: newListEvery(c),
     favoriteShare: c.favoriteShare ?? 33,
     label: c.programLabel ?? '',
     blockedLists: c.blockedLists ?? [],
@@ -291,6 +299,16 @@ function summary(c: ConfigLike) {
     program: c.program ?? {},
     eventOnly: isEventOnlyProgram(c.program, c.randomTheme),
   };
+}
+
+const NEW_LIST_PRESETS: Record<string, string> = { day: '1d', week: '1w' };
+
+function newListEvery(c: ConfigLike): 'sync' | 'day' | 'week' | 'custom' {
+  const s = c.customSyncSchedule;
+  if (!s?.enabled) return 'sync';
+  if (s.scheduleType === 'preset' && s.preset === '1d') return 'day';
+  if (s.scheduleType === 'preset' && s.preset === '1w') return 'week';
+  return 'custom';
 }
 
 function applyUpdate(
@@ -344,6 +362,31 @@ function applyUpdate(
   }
   if (body.ownListsOnly !== undefined) {
     updated.ownListsOnly = body.ownListsOnly === true;
+  }
+  if (body.newListEvery !== undefined && body.newListEvery !== 'custom') {
+    const every = String(body.newListEvery);
+    if (every === 'sync') {
+      if (updated.customSyncSchedule?.enabled) {
+        updated.customSyncSchedule = {
+          ...updated.customSyncSchedule,
+          enabled: false,
+        };
+      }
+    } else if (NEW_LIST_PRESETS[every]) {
+      if (newListEvery(updated) !== every) {
+        // A fresh schedule: the scheduler counts it from now
+        updated.customSyncSchedule = {
+          enabled: true,
+          scheduleType: 'preset',
+          preset: NEW_LIST_PRESETS[every],
+          startNow: true,
+        };
+      }
+    } else {
+      throw new ProgramValidationError(
+        'newListEvery must be sync, day or week'
+      );
+    }
   }
   if (body.showNow !== undefined) {
     const url = typeof body.showNow === 'string' ? body.showNow.trim() : '';
@@ -635,6 +678,14 @@ programRoutes.put('/:id', (req, res) => {
       (req.body ?? {}) as Record<string, unknown>
     );
     getSettings().save();
+    // A changed "new list every" needs the row's sync job rescheduled
+    if (req.body?.newListEvery !== undefined) {
+      import('@server/lib/collections/services/IndividualCollectionScheduler')
+        .then(({ IndividualCollectionScheduler }) =>
+          IndividualCollectionScheduler.reconcileJobs()
+        )
+        .catch(() => undefined);
+    }
     return res.json(result);
   } catch (error) {
     if (error instanceof ProgramValidationError) {
