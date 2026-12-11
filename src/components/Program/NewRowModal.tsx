@@ -65,6 +65,8 @@ const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
         try {
           const title = v.title.trim();
           await axios.post('/api/v1/collections/create', {
+            // Required by the API; the server assigns the real id
+            id: '',
             type: library.type === 'show' ? 'mdblist' : v.type,
             subtype: 'random',
             libraryId: library.key,

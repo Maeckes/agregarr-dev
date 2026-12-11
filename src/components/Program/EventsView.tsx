@@ -104,6 +104,8 @@ const EventsView = ({
       }
       for (const [libraryId, c] of Array.from(byLibrary)) {
         await axios.post('/api/v1/collections/create', {
+          // Required by the API; the server assigns the real id
+          id: '',
           type: c.type,
           subtype: 'random',
           libraryId,
