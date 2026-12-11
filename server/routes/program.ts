@@ -590,16 +590,22 @@ programRoutes.get('/list-title', async (req, res) => {
   return res.json({ title: await RandomListManager.listTitle(url) });
 });
 
-/** Search both sources: Letterboxd tag pages and MDBList */
+/** Search both sources: Letterboxd tag pages and MDBList (?media=movie|tv) */
 programRoutes.get('/search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const media =
+    req.query.media === 'movie' || req.query.media === 'tv'
+      ? req.query.media
+      : undefined;
   const { RandomListManager } = await import(
     '@server/lib/collections/utils/RandomListManager'
   );
   try {
     const [letterboxd, mdblist] = await Promise.all([
-      RandomListManager.searchLists('letterboxd', q).catch(() => []),
-      RandomListManager.searchLists('mdblist', q).catch(() => []),
+      media === 'tv'
+        ? []
+        : RandomListManager.searchLists('letterboxd', q).catch(() => []),
+      RandomListManager.searchLists('mdblist', q, media).catch(() => []),
     ]);
     return res.json({ lists: [...letterboxd, ...mdblist] });
   } catch (error) {

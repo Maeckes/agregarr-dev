@@ -26,6 +26,10 @@ interface TagList extends FoundList {
   mediatype?: 'movie' | 'show';
 }
 
+/** Letterboxd lists are always movies */
+const listMedia = (l: { url: string; mediatype?: string }) =>
+  l.mediatype ?? (l.url.includes('letterboxd.com') ? 'movie' : undefined);
+
 const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
 
 const part = (text: string) =>
@@ -67,8 +71,11 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<
-    { url: string; title: string }[] | null
+    { url: string; title: string; mediatype?: 'movie' | 'show' }[] | null
   >(null);
+  const [media, setMedia] = useState<'all' | 'movie' | 'tv'>('all');
+  const fitsMedia = (l: { url: string; mediatype?: string }) =>
+    media === 'all' || (listMedia(l) === 'show') === (media === 'tv');
 
   const { data: overview, mutate: refreshOverview } = useSWR<{
     tags: { tag: string; count: number }[];
@@ -149,7 +156,7 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
     setResults(results?.filter((r) => r.url !== l.url) ?? null);
   };
 
-  const go = async () => {
+  const go = async (m = media) => {
     const q = query.trim();
     if (!q) return;
     if (LIST_URL.test(q)) {
@@ -166,8 +173,10 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
     setSearching(true);
     try {
       const { data } = await axios.get<{
-        lists: { url: string; title: string }[];
-      }>('/api/v1/program/search', { params: { q } });
+        lists: { url: string; title: string; mediatype?: 'movie' | 'show' }[];
+      }>('/api/v1/program/search', {
+        params: m === 'all' ? { q } : { q, media: m },
+      });
       setResults(data.lists);
     } catch (e) {
       addToast(errorText(e), { appearance: 'error', autoDismiss: true });
@@ -287,11 +296,36 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && go()}
                 />
+                <div className="flex shrink-0 overflow-hidden rounded-md border border-stone-600 text-xs">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['movie', 'Movies'],
+                      ['tv', 'TV'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setMedia(value);
+                        if (results && query.trim()) go(value);
+                      }}
+                      className={`px-2 py-1.5 ${
+                        media === value
+                          ? 'bg-stone-600 text-white'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <Button
                   buttonType="default"
                   buttonSize="sm"
                   disabled={!query.trim() || searching}
-                  onClick={go}
+                  onClick={() => go()}
                 >
                   {searching
                     ? 'Searching…'
@@ -303,7 +337,7 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
               {results && (
                 <div className="mt-2 rounded-md bg-stone-800 p-1">
                   <div className="flex items-center justify-between px-2 py-1 text-xs text-gray-400">
-                    <span>{results.length} results</span>
+                    <span>{results.filter(fitsMedia).length} results</span>
                     <button
                       type="button"
                       className="hover:text-white"
@@ -314,7 +348,7 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
                   </div>
                   <div className="max-h-60 overflow-y-auto">
                     {results
-                      .filter((r) => !inPool.has(r.url))
+                      .filter((r) => !inPool.has(r.url) && fitsMedia(r))
                       .map((r) => (
                         <div
                           key={r.url}
@@ -355,7 +389,7 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
                     No lists yet. Use Find more lists, search, or paste a link.
                   </div>
                 )}
-                {detail?.lists.map((l) => (
+                {detail?.lists.filter(fitsMedia).map((l) => (
                   <FoundRow
                     key={l.url}
                     list={l}

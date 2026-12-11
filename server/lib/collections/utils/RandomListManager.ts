@@ -3087,7 +3087,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     sourceType: 'letterboxd' | 'mdblist',
     query: string,
     targetMediaType?: 'movie' | 'tv'
-  ): Promise<{ url: string; title: string }[]> {
+  ): Promise<{ url: string; title: string; mediatype: 'movie' | 'show' }[]> {
     const q = query.trim();
     if (!q) return [];
     const blocked = new Set(this.blockedListKeys());
@@ -3106,6 +3106,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
             title: slug
               .replace(/-/g, ' ')
               .replace(/^./, (c) => c.toUpperCase()),
+            mediatype: 'movie' as const,
           };
         });
     }
@@ -3126,7 +3127,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       .filter((e) => !targetMediaType || e.mediatype === media)
       .filter((e) => !blocked.has(normalizeListUrl(e.url)))
       .sort((a, b) => b.likes - a.likes)
-      .map((e) => ({ url: e.url, title: e.name }));
+      .map((e) => ({ url: e.url, title: e.name, mediatype: e.mediatype }));
   }
 
   private static async getThemedUrls(

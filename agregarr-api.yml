@@ -9506,6 +9506,12 @@ paths:
         required: false
         schema:
           type: string
+      - in: query
+        name: media
+        required: false
+        schema:
+          type: string
+          enum: [movie, tv]
     get:
       summary: Search lists on Letterboxd and MDBList
       tags:
