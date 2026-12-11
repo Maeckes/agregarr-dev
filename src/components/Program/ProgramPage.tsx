@@ -4,11 +4,13 @@ import PageTitle from '@app/components/Common/PageTitle';
 import CalendarView from '@app/components/Program/CalendarView';
 import EventsView from '@app/components/Program/EventsView';
 import NewRowModal from '@app/components/Program/NewRowModal';
+import OrderView from '@app/components/Program/OrderView';
 import RowsView from '@app/components/Program/RowsView';
 import TagsView from '@app/components/Program/TagsView';
 import type { ProgramResponse } from '@app/components/Program/types';
 import {
   ArrowDownTrayIcon,
+  ArrowPathIcon,
   ArrowUpTrayIcon,
   PlusIcon,
 } from '@heroicons/react/24/outline';
@@ -17,13 +19,14 @@ import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
 import useSWR from 'swr';
 
-type View = 'rows' | 'calendar' | 'events' | 'tags';
+type View = 'rows' | 'calendar' | 'events' | 'tags' | 'order';
 
 const VIEWS: { value: View; label: string }[] = [
   { value: 'rows', label: 'Rows' },
   { value: 'calendar', label: 'Calendar' },
   { value: 'events', label: 'Events' },
   { value: 'tags', label: 'Tags' },
+  { value: 'order', label: 'Order' },
 ];
 
 const ProgramPage = () => {
@@ -34,6 +37,24 @@ const ProgramPage = () => {
     event?: { day?: string };
   } | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
+  const { data: syncStatus, mutate: refreshSync } = useSWR<{
+    running: boolean;
+    progress?: number;
+    lastGlobalSyncAt?: string;
+  }>('/api/v1/collections/sync/status', { refreshInterval: 10000 });
+  const syncAll = async () => {
+    try {
+      await axios.post('/api/v1/collections/sync');
+      refreshSync();
+    } catch (e) {
+      addToast(
+        axios.isAxiosError(e)
+          ? (e.response?.data as { message?: string })?.message ?? e.message
+          : String(e),
+        { appearance: 'error', autoDismiss: true }
+      );
+    }
+  };
   const { data, error, mutate } = useSWR<ProgramResponse>(
     '/api/v1/program?days=365',
     {
@@ -99,6 +120,31 @@ const ProgramPage = () => {
           >
             <PlusIcon />
             <span>{view === 'events' ? 'New event' : 'New row'}</span>
+          </Button>
+          <Button
+            buttonType="default"
+            onClick={syncAll}
+            disabled={!!syncStatus?.running}
+            title={
+              syncStatus?.lastGlobalSyncAt
+                ? `Last sync ${new Date(
+                    syncStatus.lastGlobalSyncAt
+                  ).toLocaleString()}`
+                : undefined
+            }
+          >
+            <ArrowPathIcon
+              className={syncStatus?.running ? 'animate-spin' : undefined}
+            />
+            <span>
+              {syncStatus?.running
+                ? `Syncing${
+                    syncStatus.progress
+                      ? ` ${Math.round(syncStatus.progress)}%`
+                      : '…'
+                  }`
+                : 'Sync all'}
+            </span>
           </Button>
           <Button buttonType="default" onClick={exportJson} disabled={!data}>
             <ArrowDownTrayIcon />
@@ -183,6 +229,8 @@ const ProgramPage = () => {
               }}
             />
           )}
+
+          {view === 'order' && <OrderView collections={collections} />}
 
           {view === 'tags' && (
             <TagsView
