@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedListTitle, isChartListTitle } from './listLanguage';
+import {
+  isAllowedListTitle,
+  isChartListTitle,
+  themeAllowsCountry,
+} from './listLanguage';
 
 describe('isAllowedListTitle', () => {
   it.each([
@@ -82,5 +86,20 @@ describe('ranking lists', () => {
     'Netflix and chill comfort movies',
   ])('keeps %s', (title) => {
     expect(isChartListTitle(title)).toBe(false);
+  });
+});
+
+describe('country themes', () => {
+  it('know a country or world theme', () => {
+    expect(themeAllowsCountry('italian cinema')).toBe(true);
+    expect(themeAllowsCountry('korean-cinema')).toBe(true);
+    expect(themeAllowsCountry('world cinema')).toBe(true);
+    expect(themeAllowsCountry('cozy, rainy day')).toBe(false);
+  });
+
+  it('keep country lists for such themes only', () => {
+    expect(isAllowedListTitle('Italian Cinema')).toBe(false);
+    expect(isAllowedListTitle('Italian Cinema', true)).toBe(true);
+    expect(isAllowedListTitle('South Korean Cinema', true)).toBe(true);
   });
 });

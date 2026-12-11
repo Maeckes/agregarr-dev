@@ -96,7 +96,22 @@ const FOREIGN_CINEMA = new RegExp(
   'i'
 );
 
-export function isAllowedListTitle(title: string): boolean {
+/**
+ * A theme about a country or world cinema ("italian cinema", "korean",
+ * "world cinema"): its rows want exactly the lists the country filter drops
+ */
+export function themeAllowsCountry(theme?: string | null): boolean {
+  if (!theme) return false;
+  const text = theme.replace(/[-+]/g, ' ');
+  return (
+    FOREIGN_CINEMA.test(text) || /\b(world|international|foreign)\b/i.test(text)
+  );
+}
+
+export function isAllowedListTitle(
+  title: string,
+  allowCountry = false
+): boolean {
   const text = title.normalize('NFC').toLowerCase();
 
   // Non-Latin scripts (Greek, Cyrillic, Hebrew, Arabic, Thai, CJK, Hangul)
@@ -117,7 +132,7 @@ export function isAllowedListTitle(title: string): boolean {
 
   // Lists about one country's output ("Top Rated Malaysian Movies") are
   // mostly titles in other languages, even when the list name is English
-  if (FOREIGN_CINEMA.test(text)) return false;
+  if (!allowCountry && FOREIGN_CINEMA.test(text)) return false;
 
   if (foreign >= 2 && foreign > allowed) return false;
   if (foreign >= 1 && allowed === 0 && accented > 0) return false;

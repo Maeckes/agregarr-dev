@@ -4,6 +4,7 @@ import { listInSeason } from '@server/lib/collections/program/schedule';
 import {
   isAllowedListTitle,
   isChartListTitle,
+  themeAllowsCountry,
 } from '@server/lib/collections/utils/listLanguage';
 import logger from '@server/logger';
 import {
@@ -444,6 +445,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** Out-of-season lists skipped per draw without using up a draw */
   private static readonly MAX_SEASON_SKIPS = 10;
 
+  /** The running draw is for a country theme (see themeAllowsCountry) */
+  private static drawAllowsCountry = false;
+
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
 
@@ -549,6 +553,30 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     configId?: string,
     theme?: string
   ): Promise<{ url: string; title: string } | null> {
+    // Country themes ("italian cinema") keep country lists in validation
+    this.drawAllowsCountry = themeAllowsCountry(theme);
+    try {
+      return await this.drawUrlWithTitle(
+        sourceType,
+        maxItems,
+        targetMediaType,
+        libraryCache,
+        configId,
+        theme
+      );
+    } finally {
+      this.drawAllowsCountry = false;
+    }
+  }
+
+  private static async drawUrlWithTitle(
+    sourceType: RandomListSource,
+    maxItems: number,
+    targetMediaType?: 'movie' | 'tv',
+    libraryCache?: LibraryItemsCache,
+    configId?: string,
+    theme?: string
+  ): Promise<{ url: string; title: string } | null> {
     const picked = await this.takePickedList(sourceType, configId);
     if (picked) return picked;
     const kept = await this.keptDraw(configId);
@@ -600,7 +628,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       if (
         mine ||
         curated ||
-        (isAllowedListTitle(title) && !isChartListTitle(title))
+        (isAllowedListTitle(title, themeAllowsCountry(theme)) &&
+          !isChartListTitle(title))
       ) {
         if (configId)
           await this.persistLastRandomTitle(configId, title, result);
@@ -3235,7 +3264,11 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           const slug = match[2];
           if (this.THEME_JUNK_SLUG.test(slug)) continue;
           const words = slug.replace(/-/g, ' ');
-          if (!isAllowedListTitle(words) || isChartListTitle(words)) continue;
+          if (
+            !isAllowedListTitle(words, themeAllowsCountry(tag)) ||
+            isChartListTitle(words)
+          )
+            continue;
           urls.add(`https://letterboxd.com${match[1]}`);
         }
       }
@@ -3858,7 +3891,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           .replace(/\s*(•|&bull;|\||-)\s*Letterboxd.*$/i, '');
         if (
           pageTitle &&
-          (!isAllowedListTitle(pageTitle) || isChartListTitle(pageTitle))
+          (!isAllowedListTitle(pageTitle, this.drawAllowsCountry) ||
+            isChartListTitle(pageTitle))
         ) {
           logger.debug(`Skipping list by title: ${pageTitle}`, {
             label: 'RandomListManager',
