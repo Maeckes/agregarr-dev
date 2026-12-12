@@ -7,7 +7,7 @@ vi.mock('@server/logger', () => ({
 
 import PlexHubManager from './PlexHubManager';
 
-function setup(hubTitle: string) {
+function setup(hubTitle: string, titleAfterPromote = hubTitle) {
   const hub = {
     identifier: 'custom.collection.3.26632',
     title: hubTitle,
@@ -21,7 +21,10 @@ function setup(hubTitle: string) {
       query: vi.fn(async () => ({ MediaContainer: { size: 1, Hub: [hub] } })),
     },
     safeDeleteQuery: vi.fn(async (url: string) => calls.push(`DELETE ${url}`)),
-    safePostQuery: vi.fn(async (url: string) => calls.push(`POST ${url}`)),
+    safePostQuery: vi.fn(async (url: string) => {
+      hub.title = titleAfterPromote;
+      return calls.push(`POST ${url}`);
+    }),
     safePutQuery: vi.fn(async (url: string) => calls.push(`PUT ${url}`)),
     recordWrite: vi.fn(),
     shouldSkipUnchangedWrites: () => false,
@@ -32,7 +35,7 @@ function setup(hubTitle: string) {
 
 describe('refreshStaleHubTitle', () => {
   it('re-promotes a hub that still has the old title', async () => {
-    const { manager, calls } = setup('The Letterboxd Top 250');
+    const { manager, calls } = setup('The Letterboxd Top 250', 'Sundance 2024');
     const refreshed = await manager.refreshStaleHubTitle(
       '3',
       '26632',

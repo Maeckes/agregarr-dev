@@ -72,7 +72,7 @@ const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
             libraryId: library.key,
             template: title || 'DYNAMIC_RANDOM_TITLE',
             name: title || 'Random list',
-            maxItems: 50,
+            maxItems: 100,
             visibilityConfig: {
               usersHome: true,
               serverOwnerHome: true,

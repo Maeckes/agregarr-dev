@@ -785,9 +785,28 @@ class PlexHubManager {
       sectionId,
       identifier,
     });
-    await this.deleteHubItem(sectionId, identifier);
-    await this.promoteCollectionToHub(collectionRatingKey, sectionId);
-    await this.updateHubVisibility(sectionId, identifier, visibility);
+    // Plex can take a moment to see the renamed collection; a hub promoted
+    // too early keeps the old title, so check and try once more
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 3000 * attempt));
+      await this.deleteHubItem(sectionId, identifier);
+      await this.promoteCollectionToHub(collectionRatingKey, sectionId);
+      await this.updateHubVisibility(sectionId, identifier, visibility);
+      this.hubManagementCache.delete(sectionId);
+      const after = (
+        await this.getCachedHubManagement(sectionId)
+      )?.MediaContainer?.Hub?.find((h) => h.identifier === identifier);
+      if (!after || clean(after.title ?? '') === clean(title)) return true;
+      logger.info(
+        `Home row still shows "${after.title}", retrying title refresh`,
+        { label: 'Plex API', sectionId, identifier, attempt: attempt + 1 }
+      );
+    }
+    logger.warn(`Home row title did not update to "${title}"`, {
+      label: 'Plex API',
+      sectionId,
+      identifier,
+    });
     return true;
   }
 

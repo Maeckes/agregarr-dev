@@ -112,7 +112,7 @@ const EventsView = ({
           template: g.event.name,
           name: g.event.name,
           programLabel: g.event.name,
-          maxItems: 50,
+          maxItems: 100,
           visibilityConfig: {
             usersHome: true,
             serverOwnerHome: true,
