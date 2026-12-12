@@ -372,6 +372,11 @@ function applyUpdate(
     const rotation = updated.program.rotation;
     const asked = (body.program as { rotation?: { current?: unknown } })
       ?.rotation?.current;
+    // "Play now" counts for the server's current period, whatever the
+    // browser computed
+    if (rotation?.current && asked) {
+      rotation.current.period = rotationPeriod(rotation, localDay(new Date()));
+    }
     if (
       rotation &&
       !asked &&
