@@ -311,6 +311,42 @@ function newListEvery(c: ConfigLike): 'sync' | 'day' | 'week' | 'custom' {
   return 'custom';
 }
 
+/** Days a row is on (Sunday first), or null for every day */
+function applyWeekdays(updated: ConfigLike, days: unknown): void {
+  if (days === null) {
+    updated.timeRestriction = {
+      ...(updated.timeRestriction ?? {}),
+      alwaysActive: true,
+    };
+  } else if (
+    Array.isArray(days) &&
+    days.length === 7 &&
+    days.every((d) => typeof d === 'boolean')
+  ) {
+    const previous = updated.timeRestriction ?? {};
+    updated.timeRestriction = {
+      ...previous,
+      alwaysActive: false,
+      weeklySchedule: Object.fromEntries(
+        WEEKDAYS.map((d, i) => [d, days[i] as boolean])
+      ),
+      // Hidden on days it is off, unless configured otherwise before
+      ...(previous.inactiveVisibilityConfig === undefined &&
+        previous.removeFromPlexWhenInactive === undefined && {
+          inactiveVisibilityConfig: {
+            usersHome: false,
+            serverOwnerHome: false,
+            libraryRecommended: false,
+          },
+        }),
+    };
+  } else {
+    throw new ProgramValidationError(
+      'weekdays must be null or 7 booleans (Sunday first)'
+    );
+  }
+}
+
 function applyUpdate(
   id: string,
   body: Record<string, unknown>
@@ -427,41 +463,7 @@ function applyUpdate(
       updated.template = 'DYNAMIC_RANDOM_TITLE';
     }
   }
-  if (body.weekdays !== undefined) {
-    const days = body.weekdays;
-    if (days === null) {
-      updated.timeRestriction = {
-        ...(updated.timeRestriction ?? {}),
-        alwaysActive: true,
-      };
-    } else if (
-      Array.isArray(days) &&
-      days.length === 7 &&
-      days.every((d) => typeof d === 'boolean')
-    ) {
-      const previous = updated.timeRestriction ?? {};
-      updated.timeRestriction = {
-        ...previous,
-        alwaysActive: false,
-        weeklySchedule: Object.fromEntries(
-          WEEKDAYS.map((d, i) => [d, days[i] as boolean])
-        ),
-        // Hidden on days it is off, unless configured otherwise before
-        ...(previous.inactiveVisibilityConfig === undefined &&
-          previous.removeFromPlexWhenInactive === undefined && {
-            inactiveVisibilityConfig: {
-              usersHome: false,
-              serverOwnerHome: false,
-              libraryRecommended: false,
-            },
-          }),
-      };
-    } else {
-      throw new ProgramValidationError(
-        'weekdays must be null or 7 booleans (Sunday first)'
-      );
-    }
-  }
+  if (body.weekdays !== undefined) applyWeekdays(updated, body.weekdays);
   configs[index] = updated;
   return summary(updated);
 }
@@ -706,6 +708,28 @@ programRoutes.put('/:id', (req, res) => {
         .catch(() => undefined);
     }
     return res.json(result);
+  } catch (error) {
+    if (error instanceof ProgramValidationError) {
+      return res.status(400).json({ message: error.message });
+    }
+    throw error;
+  }
+});
+
+/** Days of any collection row (fixed rows too); every day = null */
+programRoutes.put('/:id/days', (req, res) => {
+  const settings = getSettings();
+  const configs = settings.plex.collectionConfigs as unknown as ConfigLike[];
+  const index = configs.findIndex((c) => c.id === req.params.id);
+  if (index === -1) {
+    return res.status(404).json({ message: 'Collection not found' });
+  }
+  try {
+    const updated: ConfigLike = { ...configs[index] };
+    applyWeekdays(updated, req.body?.weekdays);
+    configs[index] = updated;
+    settings.save();
+    return res.json({ id: updated.id, weekdays: activeWeekdays(updated) });
   } catch (error) {
     if (error instanceof ProgramValidationError) {
       return res.status(400).json({ message: error.message });

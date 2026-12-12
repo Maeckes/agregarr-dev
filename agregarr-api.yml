@@ -9562,6 +9562,37 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/{id}/days:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    put:
+      summary: Set the weekdays any collection row is on
+      tags:
+        - collections
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                weekdays:
+                  nullable: true
+                  type: array
+                  items:
+                    type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}/search:
     parameters:
       - in: path

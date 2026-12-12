@@ -447,6 +447,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
   /** The running draw is for a country theme (see themeAllowsCountry) */
   private static drawAllowsCountry = false;
+  /** Custom and tagged lists of the current draw: no title filters */
+  private static drawFavorites = new Set<string>();
 
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
@@ -1234,6 +1236,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     },
     random: () => number = Math.random
   ): { ranked: string[]; freshCount: number } {
+    this.drawFavorites = usage.favorites ?? new Set();
     const shuffle = <T>(arr: T[]): T[] => {
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -3892,6 +3895,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           .replace(/\s*(•|&bull;|\||-)\s*Letterboxd.*$/i, '');
         if (
           pageTitle &&
+          !this.drawFavorites.has(normalizeListUrl(url)) &&
           (!isAllowedListTitle(pageTitle, this.drawAllowsCountry) ||
             isChartListTitle(pageTitle))
         ) {
