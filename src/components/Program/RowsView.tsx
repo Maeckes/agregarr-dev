@@ -76,6 +76,22 @@ const RowsView = ({
     );
 
   /** Make a rotation theme the current one until the next change */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const expand = (id: string) => setExpanded((s) => new Set(s).add(id));
+
+  /** Up to 8 tags (all once expanded), the ones playing today first */
+  const shownTags = (c: ProgramCollection, theme?: string | null) => {
+    const all = rowTags(c);
+    const active = theme
+      ? rowTags({ ...c, randomTheme: theme, program: {} })
+      : [];
+    const ordered = [
+      ...all.filter((t) => active.includes(t)),
+      ...all.filter((t) => !active.includes(t)),
+    ];
+    return expanded.has(c.id) ? ordered : ordered.slice(0, 8);
+  };
+
   const playTheme = async (c: ProgramCollection, theme: string) => {
     const rotation = c.program?.rotation;
     if (!rotation) return;
@@ -198,44 +214,56 @@ const RowsView = ({
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
                         {mine && <Badge>Custom lists only</Badge>}
-                        {rowTags(c)
-                          .slice(0, 8)
-                          .map((t) => (
-                            <span
-                              key={t}
-                              role={rotationTheme(c, t) ? 'button' : undefined}
-                              title={
-                                rotationTheme(c, t) ? 'Play now' : undefined
-                              }
-                              tabIndex={rotationTheme(c, t) ? 0 : undefined}
-                              onClick={() => {
-                                const th = rotationTheme(c, t);
-                                if (th) playTheme(c, th);
-                              }}
-                              onKeyDown={(e) => {
-                                const th = rotationTheme(c, t);
-                                if (th && e.key === 'Enter') playTheme(c, th);
-                              }}
-                              className={`rounded px-1.5 py-0.5 ${
-                                rotationTheme(c, t)
-                                  ? 'cursor-pointer hover:ring-1 hover:ring-orange-400'
-                                  : ''
-                              } ${
-                                today?.theme &&
-                                rowTags({
-                                  ...c,
-                                  randomTheme: today.theme,
-                                  program: {},
-                                }).includes(t)
-                                  ? 'bg-orange-600 text-white'
-                                  : 'bg-orange-900/40 text-orange-200'
-                              }`}
-                            >
-                              {tagLabel(t)}
-                            </span>
-                          ))}
-                        {rowTags(c).length > 8 && (
-                          <span>+{rowTags(c).length - 8}</span>
+                        {shownTags(c, today?.theme).map((t) => (
+                          <span
+                            key={t}
+                            role={rotationTheme(c, t) ? 'button' : undefined}
+                            title={rotationTheme(c, t) ? 'Play now' : undefined}
+                            tabIndex={rotationTheme(c, t) ? 0 : undefined}
+                            onClick={() => {
+                              const th = rotationTheme(c, t);
+                              if (th) playTheme(c, th);
+                            }}
+                            onKeyDown={(e) => {
+                              const th = rotationTheme(c, t);
+                              if (th && e.key === 'Enter') playTheme(c, th);
+                            }}
+                            className={`rounded px-1.5 py-0.5 ${
+                              rotationTheme(c, t)
+                                ? 'cursor-pointer hover:ring-1 hover:ring-orange-400'
+                                : ''
+                            } ${
+                              today?.theme &&
+                              rowTags({
+                                ...c,
+                                randomTheme: today.theme,
+                                program: {},
+                              }).includes(t)
+                                ? 'bg-orange-600 text-white'
+                                : 'bg-orange-900/40 text-orange-200'
+                            }`}
+                          >
+                            {tagLabel(t)}
+                          </span>
+                        ))}
+                        {!expanded.has(c.id) && rowTags(c).length > 8 && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Show all"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              expand(c.id);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key !== 'Enter') return;
+                              e.stopPropagation();
+                              expand(c.id);
+                            }}
+                            className="cursor-pointer rounded px-1 hover:bg-stone-700 hover:text-white"
+                          >
+                            +{rowTags(c).length - 8}
+                          </span>
                         )}
                         <span className="ml-1">
                           {c.type === 'mdblist' ? 'MDBList' : 'Letterboxd'}
