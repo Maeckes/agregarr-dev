@@ -1885,6 +1885,20 @@ collectionsRoutes.post('/create', isAuthenticated(), async (req, res) => {
         if (immediate) immediateIds.push(newConfig.id);
       }
 
+      // Without a home position (Program page, API) a new row goes last
+      // on the home screen instead of where Plex puts new hubs (the top)
+      if (!(Number(req.body.sortOrderHome) > 0)) {
+        const positions = [
+          ...existingConfigs,
+          ...(settings.plex.hubConfigs || []),
+          ...(settings.plex.preExistingCollectionConfigs || []),
+          ...createdConfigs,
+        ]
+          .filter((c) => c.libraryId === libraryId)
+          .map((c) => Number(c.sortOrderHome) || 0);
+        newConfig.sortOrderHome = Math.max(0, ...positions) + 1;
+      }
+
       createdConfigs.push(newConfig);
     }
 
@@ -2241,6 +2255,15 @@ collectionsRoutes.post('/:id/sync', isAuthenticated(), async (req, res) => {
       });
     }
 
+    const { IndividualCollectionScheduler } = await import(
+      '@server/lib/collections/services/IndividualCollectionScheduler'
+    );
+    if (IndividualCollectionScheduler.isCollectionSyncing(id)) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'This collection is already syncing.',
+      });
+    }
     // A manual sync draws a new random list even on the row's day off
     const { RandomListManager } = await import(
       '@server/lib/collections/utils/RandomListManager'
@@ -2280,6 +2303,7 @@ collectionsRoutes.post('/:id/sync', isAuthenticated(), async (req, res) => {
     });
 
     // Start individual collection sync
+    IndividualCollectionScheduler.markManualSync(id, true);
     const syncPromise = (async () => {
       try {
         // Check if this is a multi-source collection
@@ -2450,6 +2474,8 @@ collectionsRoutes.post('/:id/sync', isAuthenticated(), async (req, res) => {
         settings.setCollectionSyncError(id, errorMessage);
         settings.save();
         throw error;
+      } finally {
+        IndividualCollectionScheduler.markManualSync(id, false);
       }
     })();
 

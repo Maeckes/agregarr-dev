@@ -77,6 +77,21 @@ export class IndividualCollectionScheduler {
   private static initialized = false;
   private static genCounter = 0;
   private static libraryQueues: Map<string, LibraryQueue> = new Map();
+  /** Rows synced by hand right now (draw now, save) */
+  private static manualSyncs = new Set<string>();
+
+  /** True while the row syncs, by hand or from its schedule */
+  public static isCollectionSyncing(collectionId: string): boolean {
+    if (this.manualSyncs.has(collectionId)) return true;
+    return Array.from(this.libraryQueues.values()).some(
+      (q) => q.currentCollectionId === collectionId
+    );
+  }
+
+  public static markManualSync(collectionId: string, running: boolean): void {
+    if (running) this.manualSyncs.add(collectionId);
+    else this.manualSyncs.delete(collectionId);
+  }
   private static fullSyncRunning = false;
   private static apiQueues: Map<string, ApiQueue> = new Map();
 
@@ -623,6 +638,20 @@ export class IndividualCollectionScheduler {
         const collectionConfig = settings.plex.collectionConfigs?.find(
           (config) => config.id === nextSync.collectionId
         );
+
+        // Two syncs of one row at once mix their lists (title of one,
+        // items of the other)
+        if (this.manualSyncs.has(nextSync.collectionId)) {
+          logger.info(
+            `Skipping scheduled sync, the row is syncing by hand: ${nextSync.collectionName}`,
+            {
+              label: 'Individual Collection Scheduler',
+              collectionId: nextSync.collectionId,
+            }
+          );
+          libraryQueue.currentCollectionId = undefined;
+          continue;
+        }
 
         if (!collectionConfig) {
           logger.warn(
