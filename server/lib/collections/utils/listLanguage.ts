@@ -154,10 +154,20 @@ const RANKING_TITLE =
 const CATALOG_TITLE =
   /^\s*(top|best|netflix|hbo|max|disney\+?|amazon( prime)?|prime( video)?|hulu|bbc|apple tv\+?|paramount\+?|peacock|showtime|starz)\s+(originals?\s+)?(movies?|films?|shows?|series|tv shows?)\s*$/i;
 
-export function isChartListTitle(title: string): boolean {
+export function isChartListTitle(title: string, allowRanking = false): boolean {
+  if (allowRanking) return CHART_TITLE.test(title);
   return (
     CHART_TITLE.test(title) ||
     RANKING_TITLE.test(title) ||
     CATALOG_TITLE.test(title)
+  );
+}
+
+/** Themes that ask for rankings and canons ("best of", "top 250") keep them */
+export function themeAllowsRanking(theme?: string | null): boolean {
+  if (!theme) return false;
+  const text = theme.replace(/[-+]/g, ' ');
+  return /\b(best of|top( ?\d+)?|canon|classics?|greatest|essentials?|must see|1001|all time|rank(ed|ings?)?)\b/i.test(
+    text
   );
 }

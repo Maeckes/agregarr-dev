@@ -103,3 +103,18 @@ describe('country themes', () => {
     expect(isAllowedListTitle('South Korean Cinema', true)).toBe(true);
   });
 });
+
+describe('themeAllowsRanking', () => {
+  it('keeps rankings for best-of themes only', async () => {
+    const { themeAllowsRanking, isChartListTitle } = await import(
+      './listLanguage'
+    );
+    expect(themeAllowsRanking('top 250')).toBe(true);
+    expect(themeAllowsRanking('best-of')).toBe(true);
+    expect(themeAllowsRanking('1001')).toBe(true);
+    expect(themeAllowsRanking('horror')).toBe(false);
+    expect(isChartListTitle('Letterboxd Top 250', true)).toBe(false);
+    expect(isChartListTitle('Trending This Week', true)).toBe(true);
+    expect(isChartListTitle('Letterboxd Top 250')).toBe(true);
+  });
+});

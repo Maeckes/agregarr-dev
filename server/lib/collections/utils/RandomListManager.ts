@@ -5,6 +5,7 @@ import {
   isAllowedListTitle,
   isChartListTitle,
   themeAllowsCountry,
+  themeAllowsRanking,
 } from '@server/lib/collections/utils/listLanguage';
 import logger from '@server/logger';
 import {
@@ -447,6 +448,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
   /** The running draw is for a country theme (see themeAllowsCountry) */
   private static drawAllowsCountry = false;
+  private static drawAllowsRanking = false;
   /** Custom and tagged lists of the current draw: no title filters */
   private static drawFavorites = new Set<string>();
 
@@ -557,6 +559,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   ): Promise<{ url: string; title: string } | null> {
     // Country themes ("italian cinema") keep country lists in validation
     this.drawAllowsCountry = themeAllowsCountry(theme);
+    this.drawAllowsRanking = themeAllowsRanking(theme);
     try {
       return await this.drawUrlWithTitle(
         sourceType,
@@ -568,6 +571,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       );
     } finally {
       this.drawAllowsCountry = false;
+      this.drawAllowsRanking = false;
     }
   }
 
@@ -631,7 +635,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         mine ||
         curated ||
         (isAllowedListTitle(title, themeAllowsCountry(theme)) &&
-          !isChartListTitle(title))
+          !isChartListTitle(title, themeAllowsRanking(theme)))
       ) {
         if (configId)
           await this.persistLastRandomTitle(configId, title, result);
@@ -3270,7 +3274,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           const words = slug.replace(/-/g, ' ');
           if (
             !isAllowedListTitle(words, themeAllowsCountry(tag)) ||
-            isChartListTitle(words)
+            isChartListTitle(words, themeAllowsRanking(tag))
           )
             continue;
           urls.add(`https://letterboxd.com${match[1]}`);
@@ -3897,7 +3901,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           pageTitle &&
           !this.drawFavorites.has(normalizeListUrl(url)) &&
           (!isAllowedListTitle(pageTitle, this.drawAllowsCountry) ||
-            isChartListTitle(pageTitle))
+            isChartListTitle(pageTitle, this.drawAllowsRanking))
         ) {
           logger.debug(`Skipping list by title: ${pageTitle}`, {
             label: 'RandomListManager',
