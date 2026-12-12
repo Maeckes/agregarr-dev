@@ -17,6 +17,9 @@ const norm = (t: string) =>
     .replace(/[^a-z0-9+]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+/** A tag key as people read it: "hong-kong-cinema" -> "hong kong cinema" */
+export const tagLabel = (t: string) => t.replace(/-/g, ' ');
+
 /** The chip being dragged, so the picker it leaves can drop it */
 let dragging: { from: object; tag: string; remove: () => void } | null = null;
 
@@ -131,7 +134,7 @@ const TagPicker = ({
             }}
             className="flex cursor-grab items-center gap-1 rounded bg-orange-900/50 py-0.5 pl-2 pr-1 text-sm text-orange-100 active:cursor-grabbing"
           >
-            {t}
+            {tagLabel(t)}
             <button
               type="button"
               aria-label={`Remove ${t}`}
@@ -181,7 +184,7 @@ const TagPicker = ({
               onClick={() => add(t.tag)}
               className="rounded bg-stone-700 px-2 py-0.5 text-xs text-gray-200 hover:bg-stone-600 hover:text-white"
             >
-              {t.tag}
+              {tagLabel(t.tag)}
               <span className="ml-1 text-gray-500">{t.count}</span>
             </button>
           ))}

@@ -3,6 +3,7 @@ import TagPicker, {
   draggedTag,
   endTagDrag,
   startTagDrag,
+  tagLabel,
   takeTagDrag,
 } from '@app/components/Program/TagPicker';
 import type { FoundList, OwnList } from '@app/components/Program/types';
@@ -277,7 +278,7 @@ export const FoundRow = ({
               onDragEnd={endTagDrag}
               className="cursor-grab rounded bg-stone-700 px-1.5 text-xs text-gray-300 hover:bg-stone-600 hover:text-white"
             >
-              {t}
+              {tagLabel(t)}
             </span>
           ))}
           {tags.length === 0 && (

@@ -5,6 +5,7 @@ import {
   FoundRow,
   ListLink,
 } from '@app/components/Program/ListsPanel';
+import { tagLabel } from '@app/components/Program/TagPicker';
 import type {
   FoundList,
   ProgramCollection,
@@ -227,7 +228,7 @@ const TagsView = ({ collections, onRow, initialTag }: TagsViewProps) => {
                   : 'text-gray-300 hover:bg-stone-700/60'
               }`}
             >
-              <span className="truncate">{t}</span>
+              <span className="truncate">{tagLabel(t)}</span>
               <span
                 className={`ml-2 text-xs ${
                   n < 3 ? 'text-orange-400' : 'text-gray-500'

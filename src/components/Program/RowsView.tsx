@@ -1,4 +1,5 @@
 import RowEditor from '@app/components/Program/RowEditor';
+import { tagLabel } from '@app/components/Program/TagPicker';
 import type { ProgramCollection } from '@app/components/Program/types';
 import {
   daysLabel,
@@ -230,7 +231,7 @@ const RowsView = ({
                                   : 'bg-orange-900/40 text-orange-200'
                               }`}
                             >
-                              {t}
+                              {tagLabel(t)}
                             </span>
                           ))}
                         {rowTags(c).length > 8 && (

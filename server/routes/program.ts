@@ -564,7 +564,20 @@ programRoutes.get('/tags', async (_req, res) => {
   const { RandomListManager } = await import(
     '@server/lib/collections/utils/RandomListManager'
   );
-  return res.json({ tags: RandomListManager.getTagOverview() });
+  const tags = RandomListManager.getTagOverview();
+  // Tags a row uses count as known even before their pool is fetched
+  const known = new Set(tags.map((t) => t.tag));
+  const configs = getSettings().plex
+    .collectionConfigs as unknown as ConfigLike[];
+  for (const c of configs.filter(isProgrammable)) {
+    for (const tag of allThemeTags(c)) {
+      if (known.has(tag)) continue;
+      known.add(tag);
+      tags.push({ tag, count: RandomListManager.getTagLists(tag).length });
+    }
+  }
+  tags.sort((x, y) => x.tag.localeCompare(y.tag));
+  return res.json({ tags });
 });
 
 /** The lists of one tag; ?fetch=1 looks them up first (can take a minute) */
