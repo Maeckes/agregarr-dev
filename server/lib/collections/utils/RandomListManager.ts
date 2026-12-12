@@ -503,6 +503,52 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     }
   }
 
+  /**
+   * Rows that play their custom lists in order take the list after the one
+   * shown last (the first one after the last, or when none was shown)
+   */
+  private static async nextInOrder(
+    sourceType: RandomListSource,
+    configId?: string
+  ): Promise<{ url: string; title: string } | null> {
+    if (!configId) return null;
+    const { getSettings } = await import('@server/lib/settings');
+    const entry = this.resolveConfigEntry(
+      getSettings().plex.collectionConfigs || [],
+      configId
+    );
+    const c = entry?.config as
+      | {
+          ownLists?: { url: string; title?: string }[];
+          ownListsInOrder?: boolean;
+          lastRandomUrl?: string;
+        }
+      | undefined;
+    if (!c?.ownListsInOrder) return null;
+    const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
+    const blocked = new Set(this.blockedListKeys());
+    const lists = (c.ownLists ?? []).filter(
+      (l) => l.url.includes(host) && !blocked.has(normalizeListUrl(l.url))
+    );
+    if (lists.length === 0) return null;
+    const last = c.lastRandomUrl ? normalizeListUrl(c.lastRandomUrl) : '';
+    const at = lists.findIndex((l) => normalizeListUrl(l.url) === last);
+    const list = lists[(at + 1) % lists.length];
+    const title =
+      list.title?.trim() ||
+      (await this.listTitle(list.url).catch(() => null)) ||
+      (await this.extractTitleFromUrl(list.url, sourceType));
+    this.syncRunSelectedUrls.add(list.url);
+    await this.persistLastRandomUrl(configId, list.url);
+    await this.persistLastRandomTitle(configId, title, list.url);
+    logger.info(`Showing the next custom list in order: ${title}`, {
+      label: 'RandomListManager',
+      configId,
+      url: list.url,
+    });
+    return { url: list.url, title };
+  }
+
   /** A manual sync ("draw now") draws a new list even on a day off */
   public static requestDraw(configId: string): void {
     this.drawRequests.set(configId, Date.now());
@@ -585,6 +631,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   ): Promise<{ url: string; title: string } | null> {
     const picked = await this.takePickedList(sourceType, configId);
     if (picked) return picked;
+    const next = await this.nextInOrder(sourceType, configId);
+    if (next) return next;
     const kept = await this.keptDraw(configId);
     if (kept) return kept;
     // Re-draw when the title shows a chart (trending, popular, ...) or a

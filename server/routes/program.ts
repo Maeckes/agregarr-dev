@@ -50,6 +50,7 @@ interface ConfigLike {
   lastRandomTitle?: string;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
+  ownListsInOrder?: boolean;
   favoriteShare?: number;
   nextRandomUrl?: string;
   customSyncSchedule?: {
@@ -288,6 +289,7 @@ function summary(c: ConfigLike) {
         Date.parse(c.lastSyncedAt) < Date.parse(c.lastRandomDrawnAt)),
     ownLists: c.ownLists ?? [],
     ownListsOnly: !!c.ownListsOnly,
+    ownListsInOrder: !!c.ownListsInOrder,
     // How often the row draws a new list: its own schedule, else every sync
     newListEvery: newListEvery(c),
     favoriteShare: c.favoriteShare ?? 33,
@@ -400,6 +402,9 @@ function applyUpdate(
       throw new ProgramValidationError('label must be a short text');
     }
     updated.programLabel = body.label.trim() || undefined;
+  }
+  if (body.ownListsInOrder !== undefined) {
+    updated.ownListsInOrder = body.ownListsInOrder === true;
   }
   if (body.ownListsOnly !== undefined) {
     updated.ownListsOnly = body.ownListsOnly === true;

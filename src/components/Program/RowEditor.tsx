@@ -48,6 +48,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
     return [...api.slice(1), api[0]];
   });
   const [ownOnly, setOwnOnly] = useState(!!collection.ownListsOnly);
+  const [inOrder, setInOrder] = useState(!!collection.ownListsInOrder);
   const [share, setShare] = useState(collection.favoriteShare ?? 33);
   const [every, setEvery] = useState(collection.newListEvery ?? 'sync');
   const [own, setOwn] = useState<OwnList[]>(collection.ownLists ?? []);
@@ -126,6 +127,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             weekdays: isEvent || apiDays.every(Boolean) ? null : apiDays,
             ownLists: own,
             ownListsOnly: ownOnly,
+            ownListsInOrder: ownOnly && inOrder,
             favoriteShare: share,
             newListEvery: every,
             blockedLists: blocked,
@@ -279,6 +281,20 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                 </button>
               ))}
             </div>
+            {ownOnly && (
+              <label
+                className="mt-2 flex items-center gap-2 text-sm text-gray-300"
+                title="Play the lists one after another, top to bottom"
+              >
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-500 bg-gray-700"
+                  checked={inOrder}
+                  onChange={(e) => setInOrder(e.target.checked)}
+                />
+                In order
+              </label>
+            )}
           </div>
 
           {isEvent ? (
