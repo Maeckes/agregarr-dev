@@ -107,7 +107,8 @@ interface OwnList {
 
 class ProgramValidationError extends Error {}
 
-const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
+const LIST_URL =
+  /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com|themoviedb\.org\/list)\/\S+$/i;
 
 function validateOwnLists(input: unknown): OwnList[] {
   if (!Array.isArray(input)) {
@@ -118,7 +119,7 @@ function validateOwnLists(input: unknown): OwnList[] {
     const url = String(l.url ?? '').trim();
     if (!LIST_URL.test(url)) {
       throw new ProgramValidationError(
-        `Not a Letterboxd or MDBList list URL: ${url}`
+        `Not a Letterboxd, MDBList or TMDB list URL: ${url}`
       );
     }
     const tags = Array.isArray(l.tags)

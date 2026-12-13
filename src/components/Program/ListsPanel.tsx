@@ -41,7 +41,8 @@ export const errorText = (e: unknown) =>
     ? (e.response?.data as { message?: string })?.message ?? e.message
     : String(e);
 
-const LIST_URL = /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com)\/\S+$/i;
+const LIST_URL =
+  /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com|themoviedb\.org\/list)\/\S+$/i;
 
 interface LibraryEntry {
   url: string;

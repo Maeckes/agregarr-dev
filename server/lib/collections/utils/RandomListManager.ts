@@ -95,6 +95,21 @@ interface LetterboxdPool {
  *
  * Also provides built-in default lists when user configuration is not available.
  */
+
+/** A TMDB list ("themoviedb.org/list/8701744-name"); its id */
+export const TMDB_LIST = /themoviedb\.org\/list\/(\d+)/i;
+
+/**
+ * Can this own list play in a row of this source? MDBList rows also take
+ * TMDB lists (movies and shows), Letterboxd rows only Letterboxd lists.
+ */
+export function ownListFits(url: string, sourceType: string): boolean {
+  if (sourceType === 'mdblist') {
+    return url.includes('mdblist.com') || TMDB_LIST.test(url);
+  }
+  return url.includes('letterboxd.com');
+}
+
 export class RandomListManager {
   private static configDir: string;
   private static cache: Map<
@@ -528,10 +543,10 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         }
       | undefined;
     if (!c?.ownListsInOrder) return null;
-    const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
     const blocked = new Set(this.blockedListKeys());
     const lists = (c.ownLists ?? []).filter(
-      (l) => l.url.includes(host) && !blocked.has(normalizeListUrl(l.url))
+      (l) =>
+        ownListFits(l.url, sourceType) && !blocked.has(normalizeListUrl(l.url))
     );
     if (lists.length === 0) return null;
     const last = c.lastRandomUrl ? normalizeListUrl(c.lastRandomUrl) : '';
@@ -711,6 +726,15 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
    */
   /** The list's own title, read from its page or the MDBList pool */
   public static async listTitle(url: string): Promise<string | null> {
+    const tmdbList = url.match(TMDB_LIST)?.[1];
+    if (tmdbList) {
+      try {
+        const { default: TmdbAPI } = await import('@server/api/themoviedb');
+        return (await new TmdbAPI().getList({ listId: tmdbList })).name || null;
+      } catch {
+        return null;
+      }
+    }
     const source = url.includes('mdblist.com') ? 'mdblist' : 'letterboxd';
     if (source === 'mdblist') {
       const known = this.readMdblistPool().lists.find(
@@ -980,8 +1004,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   ): Promise<string[]> {
     const { own, ownOnly, blocked } = await this.getRowLists(configId);
     for (const key of this.blockedListKeys()) blocked.add(key);
-    const host = sourceType === 'mdblist' ? 'mdblist.com' : 'letterboxd.com';
-    const mine = own.filter((l) => l.url.includes(host));
+    const mine = own.filter((l) => ownListFits(l.url, sourceType));
     let fitting = mine;
     if (theme?.trim()) {
       const { themeTags, flatTags, tagMatches } = await import(
@@ -2640,15 +2663,19 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     }
   }
 
-  private static toMdblistPoolEntry(summary: {
-    user_name?: string;
-    slug?: string;
-    name?: string;
-    mediatype?: string;
-    items?: number;
-    likes?: number;
-    private?: boolean;
-  }): MdblistPoolEntry | null {
+  private static toMdblistPoolEntry(
+    summary: {
+      user_name?: string;
+      slug?: string;
+      name?: string;
+      mediatype?: string;
+      items?: number;
+      likes?: number;
+      private?: boolean;
+    },
+    // A theme search like "best of" or "world cinema" keeps such lists
+    theme?: string
+  ): MdblistPoolEntry | null {
     if (!summary || summary.private || !summary.user_name || !summary.slug) {
       return null;
     }
@@ -2663,8 +2690,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     if (
       !name ||
       this.MDBLIST_JUNK_NAME.test(name) ||
-      isChartListTitle(name) ||
-      !isAllowedListTitle(name)
+      isChartListTitle(name, !!theme && themeAllowsRanking(theme)) ||
+      !isAllowedListTitle(name, !!theme && themeAllowsCountry(theme))
     ) {
       return null;
     }
@@ -2789,13 +2816,36 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     libraryCache?: LibraryItemsCache
   ): Promise<boolean> {
     try {
-      const { getSettings } = await import('@server/lib/settings');
-      const apiKey = getSettings().mdblist?.apiKey;
-      if (!apiKey) return false;
-      const { default: MDBListAPI } = await import('@server/api/mdblist');
-      const client = new MDBListAPI(apiKey);
-      const data = await client.getCustomList(url, { limit: 500 });
-      const items = (targetMediaType === 'tv' ? data.shows : data.movies) ?? [];
+      let items: { id: number; tvdb_id?: number | null; imdb_id?: string }[];
+      const tmdbList = url.match(TMDB_LIST)?.[1];
+      if (tmdbList) {
+        // A custom TMDB list: its first pages are enough to check
+        const { default: TmdbAPI } = await import('@server/api/themoviedb');
+        const tmdb = new TmdbAPI();
+        items = [];
+        for (let page = 1; page <= 3; page++) {
+          const data = await tmdb.getList({ listId: tmdbList, page });
+          if (!data.items?.length) break;
+          for (const item of data.items) {
+            const type =
+              item.media_type === 'movie' || item.media_type === 'tv'
+                ? item.media_type
+                : item.title
+                ? 'movie'
+                : 'tv';
+            if (type === targetMediaType) items.push({ id: item.id });
+          }
+          if (page >= (data.total_pages ?? 1)) break;
+        }
+      } else {
+        const { getSettings } = await import('@server/lib/settings');
+        const apiKey = getSettings().mdblist?.apiKey;
+        if (!apiKey) return false;
+        const { default: MDBListAPI } = await import('@server/api/mdblist');
+        const client = new MDBListAPI(apiKey);
+        const data = await client.getCustomList(url, { limit: 500 });
+        items = (targetMediaType === 'tv' ? data.shows : data.movies) ?? [];
+      }
       if (items.length === 0) return false;
       if (!libraryCache) return true;
 
@@ -3353,7 +3403,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         tag.replace(/-/g, ' ')
       );
       const entries = (Array.isArray(found) ? found : [])
-        .map((s) => this.toMdblistPoolEntry(s))
+        .map((s) => this.toMdblistPoolEntry(s, tag))
         .filter((e): e is MdblistPoolEntry => e !== null);
 
       // Keep them in the general pool too, for titles and later random picks

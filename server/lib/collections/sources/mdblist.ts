@@ -4,6 +4,11 @@ import MDBListAPI, {
   type MDBListShow,
 } from '@server/api/mdblist';
 import type PlexAPI from '@server/api/plexapi';
+import TmdbAPI from '@server/api/themoviedb';
+import {
+  isLastTmdbPage,
+  TMDB_MAX_PAGE,
+} from '@server/api/themoviedb/constants';
 import { BaseCollectionSync } from '@server/lib/collections/core/BaseCollectionSync';
 import {
   extractErrorCause,
@@ -26,7 +31,10 @@ import type {
 } from '@server/lib/collections/core/types';
 import { CollectionSyncErrorType } from '@server/lib/collections/core/types';
 import { resolveActiveTheme } from '@server/lib/collections/program/schedule';
-import { RandomListManager } from '@server/lib/collections/utils/RandomListManager';
+import {
+  RandomListManager,
+  TMDB_LIST,
+} from '@server/lib/collections/utils/RandomListManager';
 import type { CollectionConfig } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
@@ -257,6 +265,18 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
           );
         }
         listUrl = config.mdblistCustomListUrl;
+      }
+
+      // A custom TMDB list in a random MDBList row
+      const tmdbListId = listUrl.match(TMDB_LIST)?.[1];
+      if (tmdbListId) {
+        mdblistData.push(
+          ...(await this.fetchTmdbList(tmdbListId, mediaType)).map((item) => ({
+            item,
+            mediaType,
+          }))
+        );
+        return mdblistData;
       }
 
       // Strip query parameters from URL before calling MDBList API
@@ -530,6 +550,46 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
     }
 
     return config.subtype === 'custom' || config.subtype === 'random';
+  }
+
+  /** Items of a TMDB list in MDBList's shape, only this media type */
+  private async fetchTmdbList(
+    listId: string,
+    mediaType: 'movie' | 'tv'
+  ): Promise<(MDBListMovie | MDBListShow)[]> {
+    const tmdb = new TmdbAPI();
+    const items: (MDBListMovie | MDBListShow)[] = [];
+    for (let page = 1; page <= TMDB_MAX_PAGE; page++) {
+      const data = await tmdb.getList({ listId, page });
+      if (!data.items?.length) break;
+      for (const item of data.items) {
+        const type =
+          item.media_type === 'movie' || item.media_type === 'tv'
+            ? item.media_type
+            : item.title
+            ? 'movie'
+            : 'tv';
+        if (type !== mediaType) continue;
+        const date = item.release_date || item.first_air_date || '';
+        const base = {
+          id: item.id,
+          rank: items.length + 1,
+          adult: item.adult ? 1 : 0,
+          title: item.title || item.name || '',
+          imdb_id: '',
+          language: item.original_language ?? '',
+          release_year: Number(date.slice(0, 4)) || 0,
+          spoken_language: '',
+        };
+        items.push(
+          type === 'movie'
+            ? { ...base, tvdb_id: null, mediatype: 'movie' }
+            : { ...base, tvdb_id: 0, mediatype: 'show' }
+        );
+      }
+      if (isLastTmdbPage(page, data, data.items.length)) break;
+    }
+    return items;
   }
 
   private getListTypeFromSubtype(
