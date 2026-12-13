@@ -143,10 +143,11 @@ const OrderView = ({ collections }: { collections: ProgramCollection[] }) => {
       await axios.post('/api/v1/reorder', {
         libraryId: key,
         context: 'home',
-        mixedItems: entries.map((e) => ({
+        mixedItems: entries.map((e, position) => ({
           ...e.item,
           configType: e.configType,
-          wasDragged: e.item.id === fromId,
+          position,
+          ...(e.item.id === fromId && { wasDragged: true }),
         })),
       });
       await mutate();
