@@ -770,10 +770,12 @@ class PlexHubManager {
     const clean = (t: string) => t.replace(/[\u200e\u200f]/g, '').trim();
     const identifier = `custom.collection.${sectionId}.${collectionRatingKey}`;
     const mgmt = await this.getCachedHubManagement(sectionId);
-    const hub = mgmt?.MediaContainer?.Hub?.find(
-      (h) => h.identifier === identifier
-    );
+    const hubs = mgmt?.MediaContainer?.Hub ?? [];
+    const at = hubs.findIndex((h) => h.identifier === identifier);
+    const hub = at >= 0 ? hubs[at] : undefined;
     if (!hub || clean(hub.title ?? '') === clean(title)) return false;
+    // A re-promoted hub lands at the top: put it back after its neighbour
+    const previous = at > 0 ? hubs[at - 1].identifier : undefined;
 
     const visibility = {
       promotedToRecommended: hub.promotedToRecommended,
@@ -792,6 +794,9 @@ class PlexHubManager {
       await this.deleteHubItem(sectionId, identifier);
       await this.promoteCollectionToHub(collectionRatingKey, sectionId);
       await this.updateHubVisibility(sectionId, identifier, visibility);
+      await this.moveHub(sectionId, identifier, previous).catch(
+        () => undefined
+      );
       this.hubManagementCache.delete(sectionId);
       const after = (
         await this.getCachedHubManagement(sectionId)
