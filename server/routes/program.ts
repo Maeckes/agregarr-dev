@@ -4,12 +4,14 @@ import type {
 } from '@server/lib/collections/program/schedule';
 import {
   applyThemeToTitle,
+  getSeasonMode,
   isEventOnlyProgram,
   isValidDaySpec,
   localDay,
   parseListWhen,
   resolveActiveTheme,
   rotationPeriod,
+  setSeasonMode,
   themeTags,
 } from '@server/lib/collections/program/schedule';
 import { programThemeKey } from '@server/lib/collections/program/themeWatcher';
@@ -545,11 +547,13 @@ programRoutes.get('/', (req, res) => {
   const days = Math.min(730, Math.max(1, Number(req.query.days) || 365));
   const now = new Date();
   const from = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const configs = getSettings().plex
-    .collectionConfigs as unknown as ConfigLike[];
+  const settings = getSettings();
+  setSeasonMode(settings.main?.programSeasons);
+  const configs = settings.plex.collectionConfigs as unknown as ConfigLike[];
   return res.json({
     from: new Date(from).toISOString().slice(0, 10),
     days,
+    seasons: getSeasonMode(),
     collections: configs.filter(isProgrammable).map((c) => ({
       ...summary(c),
       timeline: timeline(c, from, days),
@@ -761,6 +765,21 @@ programRoutes.get('/:id', (req, res) => {
     return res.status(404).json({ message: 'Collection not found' });
   }
   return res.json(summary(config));
+});
+
+/** Seasons by whole months or by equinox and solstice */
+programRoutes.put('/seasons', (req, res) => {
+  const mode = (req.body as { seasons?: unknown })?.seasons;
+  if (mode !== 'meteorological' && mode !== 'astronomical') {
+    return res
+      .status(400)
+      .json({ message: 'seasons must be meteorological or astronomical' });
+  }
+  const settings = getSettings();
+  settings.main.programSeasons = mode;
+  settings.save();
+  setSeasonMode(mode);
+  return res.json({ seasons: mode });
 });
 
 programRoutes.put('/:id', (req, res) => {

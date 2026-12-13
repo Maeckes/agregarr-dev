@@ -82,6 +82,7 @@ export const daysLabel = (weekdays?: boolean[] | null) => {
 export interface ProgramResponse {
   from: string;
   days: number;
+  seasons?: 'meteorological' | 'astronomical';
   collections: ProgramCollection[];
 }
 

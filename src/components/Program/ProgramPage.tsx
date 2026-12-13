@@ -14,6 +14,7 @@ import {
   ArrowUpTrayIcon,
   PlusIcon,
 } from '@heroicons/react/24/outline';
+import { setSeasonMode } from '@server/lib/collections/program/schedule';
 import axios from 'axios';
 import { useRef, useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
@@ -63,6 +64,8 @@ const ProgramPage = () => {
         latest?.collections.some((c) => c.drawing) ? 20000 : 0,
     }
   );
+  // Season presets of lists follow the server's choice
+  setSeasonMode(data?.seasons);
 
   const exportJson = () => {
     if (!data) return;
@@ -245,6 +248,7 @@ const ProgramPage = () => {
           {view === 'events' && (
             <EventsView
               from={data.from}
+              seasons={data.seasons ?? 'meteorological'}
               collections={collections}
               openId={openRow}
               onOpen={setOpenRow}

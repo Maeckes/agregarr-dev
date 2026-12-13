@@ -297,18 +297,49 @@ export function applyThemeToTitle(
     .trim();
 }
 
-/**
- * Seasons a list can be limited to; "any" switches the title guess off.
- * Meteorological seasons (whole months), as most people feel them.
- */
-export const LIST_SEASONS: Record<string, { start: string; end: string }> = {
-  spring: { start: '01-03', end: '31-05' },
-  summer: { start: '01-06', end: '31-08' },
-  autumn: { start: '01-09', end: '30-11' },
-  halloween: { start: '01-10', end: '31-10' },
-  winter: { start: '01-12', end: '29-02' },
-  christmas: { start: '01-12', end: '26-12' },
+export type SeasonMode = 'meteorological' | 'astronomical';
+
+/** Spring to winter by whole months, or from equinox/solstice (Germany) */
+const FOUR_SEASONS: Record<
+  SeasonMode,
+  Record<string, { start: string; end: string }>
+> = {
+  meteorological: {
+    spring: { start: '01-03', end: '31-05' },
+    summer: { start: '01-06', end: '31-08' },
+    autumn: { start: '01-09', end: '30-11' },
+    winter: { start: '01-12', end: '29-02' },
+  },
+  astronomical: {
+    spring: { start: '20-03', end: '20-06' },
+    summer: { start: '21-06', end: '22-09' },
+    autumn: { start: '23-09', end: '20-12' },
+    winter: { start: '21-12', end: '19-03' },
+  },
 };
+
+let seasonMode: SeasonMode = 'meteorological';
+
+export function setSeasonMode(mode?: string | null): void {
+  seasonMode = mode === 'astronomical' ? 'astronomical' : 'meteorological';
+}
+
+export function getSeasonMode(): SeasonMode {
+  return seasonMode;
+}
+
+/** Seasons a list can be limited to; "any" switches the title guess off */
+export function listSeasons(): Record<string, { start: string; end: string }> {
+  const four = FOUR_SEASONS[seasonMode];
+  return {
+    spring: four.spring,
+    summer: four.summer,
+    autumn: four.autumn,
+    halloween: { start: '01-10', end: '31-10' },
+    winter: four.winter,
+    christmas: { start: '01-12', end: '26-12' },
+  };
+}
 
 const SEASON_WORDS: [RegExp, string][] = [
   [/\b(christmas|xmas|holiday season|weihnacht\w*|advent)\b/i, 'christmas'],
@@ -332,7 +363,8 @@ export function parseListWhen(
   const w = (when ?? '').trim().toLowerCase();
   if (!w) return null;
   if (w === 'any') return 'any';
-  if (LIST_SEASONS[w]) return LIST_SEASONS[w];
+  const seasons = listSeasons();
+  if (seasons[w]) return seasons[w];
   const [start, end] = w.split('..').map((s) => s.trim());
   if (start && isValidDaySpec(start) && (!end || isValidDaySpec(end))) {
     return { start, end: end || start };

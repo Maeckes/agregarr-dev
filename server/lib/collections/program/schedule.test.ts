@@ -12,6 +12,7 @@ import {
   rotationPeriod,
   rotationThemeIndex,
   seasonFromTitle,
+  setSeasonMode,
   themeTags,
 } from './schedule';
 
@@ -292,5 +293,17 @@ describe('end of February', () => {
     expect(eventCovers(winter, localDay(new Date(2028, 2, 1)))).toBe(false);
     expect(eventCovers(winter, localDay(new Date(2027, 1, 28)))).toBe(true);
     expect(eventCovers(winter, localDay(new Date(2027, 2, 1)))).toBe(false);
+  });
+});
+
+describe('season mode', () => {
+  it('switches list seasons between months and astronomy', () => {
+    const dec15 = new Date(2026, 11, 15);
+    expect(listInSeason('winter', null, dec15)).toBe(true);
+    setSeasonMode('astronomical');
+    expect(listInSeason('winter', null, dec15)).toBe(false);
+    expect(listInSeason('autumn', null, dec15)).toBe(true);
+    setSeasonMode('meteorological');
+    expect(listInSeason('autumn', null, dec15)).toBe(false);
   });
 });

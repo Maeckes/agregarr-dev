@@ -9524,6 +9524,29 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/seasons:
+    put:
+      summary: Use meteorological or astronomical seasons for list seasons
+      tags:
+        - collections
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seasons:
+                  type: string
+                  enum: [meteorological, astronomical]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}:
     parameters:
       - in: path

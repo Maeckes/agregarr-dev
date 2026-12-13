@@ -18,7 +18,7 @@ import {
 import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 import {
   listInSeason,
-  LIST_SEASONS,
+  listSeasons,
   parseListWhen,
   seasonFromTitle,
 } from '@server/lib/collections/program/schedule';
@@ -60,7 +60,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const whenLabel = (when?: string) =>
   !when || when === 'any'
     ? ''
-    : LIST_SEASONS[when]
+    : listSeasons()[when]
     ? capital(when)
     : when.replace('..', '–');
 
@@ -74,7 +74,7 @@ const WhenPicker = ({
   guess?: string;
   onChange: (when: string) => void;
 }) => {
-  const preset = value === '' || value === 'any' || !!LIST_SEASONS[value];
+  const preset = value === '' || value === 'any' || !!listSeasons()[value];
   const [custom, setCustom] = useState(!preset);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -92,7 +92,7 @@ const WhenPicker = ({
           {guess ? `${capital(guess)} (from title)` : 'All year'}
         </option>
         {guess && <option value="any">All year</option>}
-        {Object.keys(LIST_SEASONS).map((s) => (
+        {Object.keys(listSeasons()).map((s) => (
           <option key={s} value={s}>
             {capital(s)}
           </option>

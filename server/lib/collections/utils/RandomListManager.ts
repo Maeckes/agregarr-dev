@@ -1,6 +1,9 @@
 import type { TraktListResponse } from '@server/api/trakt';
 import type { LibraryItemsCache } from '@server/lib/collections/core/CollectionUtilities';
-import { listInSeason } from '@server/lib/collections/program/schedule';
+import {
+  listInSeason,
+  setSeasonMode,
+} from '@server/lib/collections/program/schedule';
 import {
   isAllowedListTitle,
   isChartListTitle,
@@ -666,6 +669,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         (await this.extractTitleFromUrl(result, sourceType));
       // Out of season (an autumn list in December): skip it, but take the
       // draw back so it comes again when its season starts
+      const { getSettings } = await import('@server/lib/settings');
+      setSeasonMode(getSettings().main?.programSeasons);
       if (!listInSeason(libraryEntry?.when, title)) {
         logger.info(
           `Skipping random ${sourceType} list out of season: ${title}`,

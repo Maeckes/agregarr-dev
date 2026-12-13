@@ -58,6 +58,7 @@ const errorText = (e: unknown) =>
 
 interface EventsViewProps {
   from: string;
+  seasons: 'meteorological' | 'astronomical';
   collections: ProgramCollection[];
   openId: string | null;
   onOpen: (id: string | null) => void;
@@ -66,6 +67,7 @@ interface EventsViewProps {
 
 const EventsView = ({
   from,
+  seasons,
   collections,
   openId,
   onOpen,
@@ -137,8 +139,33 @@ const EventsView = ({
     }
   };
 
+  const setSeasons = async (mode: string) => {
+    try {
+      await axios.put('/api/v1/program/seasons', { seasons: mode });
+      onChanged();
+    } catch {
+      addToast('Could not save seasons.', {
+        appearance: 'error',
+        autoDismiss: true,
+      });
+    }
+  };
+
   return (
     <div className="space-y-8">
+      <label className="flex items-center gap-2 text-sm text-gray-400">
+        Seasons
+        <select
+          className="rounded-md border border-gray-600 bg-gray-700 py-1 text-sm text-white"
+          value={seasons}
+          onChange={(e) => setSeasons(e.target.value)}
+        >
+          <option value="meteorological">By month (winter from 1 Dec)</option>
+          <option value="astronomical">
+            Astronomical (winter from 21 Dec)
+          </option>
+        </select>
+      </label>
       {hasEventRows ? (
         <RowsView
           from={from}

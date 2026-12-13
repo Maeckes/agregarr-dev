@@ -733,6 +733,7 @@ export interface MainSettings {
   // Gates the unauthenticated /plex-webhook route; not the admin apiKey, which grants full API access
   plexWebhookToken: string;
   placeholderSwapOnPlexWebhook?: boolean;
+  programSeasons?: 'meteorological' | 'astronomical'; // Dates of spring..winter for list seasons
   applicationTitle: string;
   applicationUrl: string;
   csrfProtection: boolean;
