@@ -297,15 +297,14 @@ export function applyThemeToTitle(
 
 /**
  * Seasons a list can be limited to; "any" switches the title guess off.
- * The four seasons start on the astronomical dates in Germany (they move
- * by a day at most between years).
+ * Meteorological seasons (whole months), as most people feel them.
  */
 export const LIST_SEASONS: Record<string, { start: string; end: string }> = {
-  spring: { start: '20-03', end: '20-06' },
-  summer: { start: '21-06', end: '22-09' },
-  autumn: { start: '23-09', end: '20-12' },
+  spring: { start: '01-03', end: '31-05' },
+  summer: { start: '01-06', end: '31-08' },
+  autumn: { start: '01-09', end: '30-11' },
   halloween: { start: '01-10', end: '31-10' },
-  winter: { start: '21-12', end: '19-03' },
+  winter: { start: '01-12', end: '28-02' },
   christmas: { start: '01-12', end: '26-12' },
 };
 

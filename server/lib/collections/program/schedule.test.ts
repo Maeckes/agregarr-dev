@@ -218,7 +218,7 @@ describe('list seasons', () => {
   });
 
   it('skips a list out of its season', () => {
-    const dec = new Date(2026, 11, 22);
+    const dec = new Date(2026, 11, 10);
     const oct = new Date(2026, 9, 10);
     expect(listInSeason(undefined, 'Cozy Fall Movies', dec)).toBe(false);
     expect(listInSeason(undefined, 'Cozy Fall Movies', oct)).toBe(true);
