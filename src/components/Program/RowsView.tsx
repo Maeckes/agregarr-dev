@@ -271,7 +271,12 @@ const RowsView = ({
                         </span>
                         <span>
                           ·{' '}
-                          {c.eventOnly ? eventRange(c) : daysLabel(c.weekdays)}
+                          {c.eventOnly
+                            ? eventRange(c)
+                            : daysLabel(c.weekdays) +
+                              (c.hours
+                                ? ` · ${c.hours.start}–${c.hours.end}`
+                                : '')}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs text-gray-400">

@@ -35,6 +35,8 @@ export interface ProgramCollection {
   blockedLists?: string[];
   /** index = Date.getDay(); null = every day */
   weekdays?: boolean[] | null;
+  /** Only between these times ("23:00"–"05:00" runs past midnight) */
+  hours?: { start: string; end: string } | null;
   timeline: Segment[];
 }
 

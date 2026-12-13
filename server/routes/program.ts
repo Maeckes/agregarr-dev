@@ -13,6 +13,7 @@ import {
   themeTags,
 } from '@server/lib/collections/program/schedule';
 import { programThemeKey } from '@server/lib/collections/program/themeWatcher';
+import { TimeRestrictionUtils } from '@server/lib/collections/utils/TimeRestrictionUtils';
 import { getSettings } from '@server/lib/settings';
 import { Router } from 'express';
 
@@ -86,6 +87,14 @@ function activeWeekdays(c: ConfigLike): boolean[] | null {
   const t = c.timeRestriction;
   if (!t || t.alwaysActive !== false || !t.weeklySchedule) return null;
   return WEEKDAYS.map((d) => t.weeklySchedule?.[d] !== false);
+}
+
+/** The row's hours, null when it runs all day */
+function activeHours(c: ConfigLike): { start: string; end: string } | null {
+  const t = c.timeRestriction;
+  const w = t?.timeWindow as { start?: string; end?: string } | undefined;
+  if (!t || t.alwaysActive !== false || !w?.start || !w?.end) return null;
+  return { start: w.start, end: w.end };
 }
 
 interface OwnList {
@@ -279,6 +288,7 @@ function summary(c: ConfigLike) {
     libraryName: c.libraryName,
     libraryId: c.libraryId,
     weekdays: activeWeekdays(c),
+    hours: activeHours(c),
     current: c.lastRandomUrl
       ? { url: c.lastRandomUrl, title: c.lastRandomTitle ?? '' }
       : null,
@@ -314,11 +324,16 @@ function newListEvery(c: ConfigLike): 'sync' | 'day' | 'week' | 'custom' {
 }
 
 /** Days a row is on (Sunday first), or null for every day */
+const EVERY_DAY = Object.fromEntries(WEEKDAYS.map((d) => [d, true]));
+
 function applyWeekdays(updated: ConfigLike, days: unknown): void {
   if (days === null) {
+    const previous = updated.timeRestriction ?? {};
     updated.timeRestriction = {
-      ...(updated.timeRestriction ?? {}),
-      alwaysActive: true,
+      ...previous,
+      weeklySchedule: EVERY_DAY,
+      // Hours alone still restrict the row
+      alwaysActive: !previous.timeWindow,
     };
   } else if (
     Array.isArray(days) &&
@@ -347,6 +362,51 @@ function applyWeekdays(updated: ConfigLike, days: unknown): void {
       'weekdays must be null or 7 booleans (Sunday first)'
     );
   }
+}
+
+/** {start, end} "HH:MM" limits the row to these hours, null lifts that */
+function applyHours(updated: ConfigLike, hours: unknown): void {
+  const previous = updated.timeRestriction ?? {};
+  if (hours === null) {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { timeWindow: _dropped, ...rest } = previous;
+    const days = Object.values(rest.weeklySchedule ?? {});
+    const dates = (rest.dateRanges as unknown[] | undefined)?.length ?? 0;
+    updated.timeRestriction = {
+      ...rest,
+      alwaysActive:
+        rest.alwaysActive !== false || (!dates && days.every(Boolean)),
+    };
+    return;
+  }
+  const h = hours as { start?: unknown; end?: unknown };
+  const start = typeof h?.start === 'string' ? h.start.trim() : '';
+  const end = typeof h?.end === 'string' ? h.end.trim() : '';
+  if (
+    TimeRestrictionUtils.parseClock(start) === null ||
+    TimeRestrictionUtils.parseClock(end) === null ||
+    start === end
+  ) {
+    throw new ProgramValidationError(
+      'hours must be null or {start, end} as two different HH:MM times'
+    );
+  }
+  const keepDays = previous.alwaysActive === false && previous.weeklySchedule;
+  updated.timeRestriction = {
+    ...previous,
+    alwaysActive: false,
+    weeklySchedule: keepDays ? previous.weeklySchedule : EVERY_DAY,
+    timeWindow: { start, end },
+    // Hidden outside its hours, unless configured otherwise before
+    ...(previous.inactiveVisibilityConfig === undefined &&
+      previous.removeFromPlexWhenInactive === undefined && {
+        inactiveVisibilityConfig: {
+          usersHome: false,
+          serverOwnerHome: false,
+          libraryRecommended: false,
+        },
+      }),
+  };
 }
 
 function applyUpdate(
@@ -474,6 +534,7 @@ function applyUpdate(
     }
   }
   if (body.weekdays !== undefined) applyWeekdays(updated, body.weekdays);
+  if (body.hours !== undefined) applyHours(updated, body.hours);
   configs[index] = updated;
   return summary(updated);
 }

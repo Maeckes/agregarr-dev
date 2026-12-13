@@ -366,6 +366,7 @@ export interface CollectionConfig {
       readonly saturday: boolean;
       readonly sunday: boolean;
     };
+    readonly timeWindow?: { readonly start: string; readonly end: string }; // HH:MM, server time; past midnight belongs to the start day
   };
   // Multi-source specific properties (only present when type === 'multi-source')
   readonly isMultiSource?: boolean; // Enable multi-source mode

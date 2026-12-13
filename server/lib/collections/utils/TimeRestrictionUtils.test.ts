@@ -80,3 +80,51 @@ describe('TimeRestrictionUtils.evaluateTimeRestriction', () => {
     );
   });
 });
+
+describe('time window', () => {
+  // Fri + Sat 23:00-05:00: Fri night, Sat night, until Sunday 05:00
+  const weekendNights = {
+    alwaysActive: false,
+    weeklySchedule: days(['friday', 'saturday']),
+    timeWindow: { start: '23:00', end: '05:00' },
+  };
+  // 18 Dec 2026 is a Friday
+  const at = (day: number, h: number, m = 0) =>
+    TimeRestrictionUtils.evaluateTimeRestriction(
+      weekendNights,
+      new Date(2026, 11, day, h, m)
+    ).isActive;
+
+  it('runs past midnight on the days it starts', () => {
+    expect(at(18, 22, 59)).toBe(false);
+    expect(at(18, 23)).toBe(true);
+    expect(at(19, 2)).toBe(true); // Sat 02:00, started Fri
+    expect(at(19, 5)).toBe(false);
+    expect(at(19, 12)).toBe(false);
+    expect(at(19, 23, 30)).toBe(true);
+    expect(at(20, 4, 59)).toBe(true); // Sun early, started Sat
+    expect(at(20, 23)).toBe(false); // Sunday is off
+    expect(at(18, 3)).toBe(false); // Fri early, Thu is off
+  });
+
+  it('works with hours only and same-day windows', () => {
+    const r = (start: string, end: string, h: number) =>
+      TimeRestrictionUtils.evaluateTimeRestriction(
+        { alwaysActive: false, timeWindow: { start, end } },
+        new Date(2026, 11, 16, h)
+      ).isActive;
+    expect(r('03:00', '08:00', 2)).toBe(false);
+    expect(r('03:00', '08:00', 3)).toBe(true);
+    expect(r('03:00', '08:00', 8)).toBe(false);
+    expect(r('20:00', '02:00', 1)).toBe(true);
+  });
+
+  it('keeps hours across the DST change', () => {
+    // 28 Mar 2027 03:30 local (clocks jump 02:00 -> 03:00 in Germany)
+    const r = TimeRestrictionUtils.evaluateTimeRestriction(
+      { alwaysActive: false, timeWindow: { start: '23:00', end: '05:00' } },
+      new Date(2027, 2, 28, 3, 30)
+    );
+    expect(r.isActive).toBe(true);
+  });
+});

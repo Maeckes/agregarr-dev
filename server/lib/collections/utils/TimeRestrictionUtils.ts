@@ -2,6 +2,7 @@ import type {
   DateRange,
   TimeRestriction,
   TimeRestrictionResult,
+  TimeWindow,
   WeeklySchedule,
 } from '@server/lib/collections/core/types';
 import logger from '@server/logger';
@@ -22,7 +23,7 @@ export class TimeRestrictionUtils {
     timeRestriction?: TimeRestriction,
     currentDate?: Date
   ): TimeRestrictionResult {
-    const now = currentDate || new Date();
+    let now = currentDate || new Date();
 
     // If no time restriction or always active, collection is active
     if (!timeRestriction || timeRestriction.alwaysActive) {
@@ -32,7 +33,18 @@ export class TimeRestrictionUtils {
       };
     }
 
-    const { dateRanges, weeklySchedule } = timeRestriction;
+    const { dateRanges, weeklySchedule, timeWindow } = timeRestriction;
+
+    // Outside its hours a row is off; after midnight the days and dates of
+    // the evening it started count
+    if (timeWindow) {
+      const at = this.timeWindowDay(now, timeWindow);
+      if (at === 'outside') return { isActive: false, reason: 'no_match' };
+      if (at === 'yesterday') {
+        now = new Date(now);
+        now.setDate(now.getDate() - 1);
+      }
+    }
 
     // Check if current date matches any date ranges
     const dateRangeMatch =
@@ -92,6 +104,32 @@ export class TimeRestrictionUtils {
     }
 
     return result;
+  }
+
+  /** Minutes after midnight of "HH:MM", null if invalid */
+  public static parseClock(value?: string): number | null {
+    const m = (value ?? '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    return h < 24 && min < 60 ? h * 60 + min : null;
+  }
+
+  /**
+   * Is the time inside the window, and on which day did that window start?
+   * Invalid or equal times count as the whole day.
+   */
+  public static timeWindowDay(
+    date: Date,
+    window: TimeWindow
+  ): 'today' | 'yesterday' | 'outside' {
+    const start = this.parseClock(window.start);
+    const end = this.parseClock(window.end);
+    if (start === null || end === null || start === end) return 'today';
+    const now = date.getHours() * 60 + date.getMinutes();
+    if (start < end) return now >= start && now < end ? 'today' : 'outside';
+    if (now >= start) return 'today';
+    return now < end ? 'yesterday' : 'outside';
   }
 
   /**

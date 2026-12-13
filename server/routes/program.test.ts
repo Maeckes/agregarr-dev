@@ -141,6 +141,26 @@ describe('row settings from the program page', () => {
     expect(state.configs[0].template).toBe('DYNAMIC_RANDOM_TITLE');
   });
 
+  it('sets hours with or without days, and lifts them again', async () => {
+    const hours = { start: '23:00', end: '05:00' };
+    const res = await axios.put(`${base}/a`, { weekdays: null, hours });
+    expect(res.data.hours).toEqual(hours);
+    expect(state.configs[0].timeRestriction?.alwaysActive).toBe(false);
+
+    const days = [false, false, false, false, false, true, true];
+    const both = await axios.put(`${base}/a`, { weekdays: days, hours });
+    expect(both.data.weekdays).toEqual(days);
+    expect(both.data.hours).toEqual(hours);
+
+    const off = await axios.put(`${base}/a`, { weekdays: null, hours: null });
+    expect(off.data.hours).toBeNull();
+    expect(off.data.weekdays).toBeNull();
+    expect(state.configs[0].timeRestriction?.alwaysActive).toBe(true);
+    await expect(
+      axios.put(`${base}/a`, { hours: { start: '25:00', end: '05:00' } })
+    ).rejects.toMatchObject({ response: { status: 400 } });
+  });
+
   it('rejects malformed weekdays', async () => {
     await expect(
       axios.put(`${base}/a`, { weekdays: [true] })

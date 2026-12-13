@@ -64,6 +64,9 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
     const api = collection.weekdays ?? Array(7).fill(true);
     return [...api.slice(1), api[0]];
   });
+  const [hoursOn, setHoursOn] = useState(!!collection.hours);
+  const [from, setFrom] = useState(collection.hours?.start ?? '23:00');
+  const [to, setTo] = useState(collection.hours?.end ?? '05:00');
   const [ownOnly, setOwnOnly] = useState(!!collection.ownListsOnly);
   const [inOrder, setInOrder] = useState(!!collection.ownListsInOrder);
   const [share, setShare] = useState(collection.favoriteShare ?? 33);
@@ -146,6 +149,10 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             title,
             label,
             weekdays: isEvent || apiDays.every(Boolean) ? null : apiDays,
+            hours:
+              !isEvent && hoursOn && from && to && from !== to
+                ? { start: from, end: to }
+                : null,
             ownLists: own,
             ownListsOnly: ownOnly,
             ownListsInOrder: ownOnly && inOrder,
@@ -218,6 +225,37 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                       {label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    aria-pressed={hoursOn}
+                    onClick={() => setHoursOn(!hoursOn)}
+                    className={`h-9 rounded-md px-3 text-xs font-semibold ${
+                      hoursOn
+                        ? 'bg-orange-600 text-white'
+                        : 'bg-gray-700 text-gray-400'
+                    }`}
+                  >
+                    Hours
+                  </button>
+                  {hoursOn && (
+                    <>
+                      <input
+                        type="time"
+                        aria-label="From"
+                        className={`${fieldClass} h-9`}
+                        value={from}
+                        onChange={(e) => setFrom(e.target.value)}
+                      />
+                      <span className="self-center text-gray-400">–</span>
+                      <input
+                        type="time"
+                        aria-label="To"
+                        className={`${fieldClass} h-9`}
+                        value={to}
+                        onChange={(e) => setTo(e.target.value)}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
             )}

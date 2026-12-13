@@ -1,4 +1,5 @@
 import {
+  isProgramOffAir,
   resolveActiveTheme,
   type CollectionProgram,
 } from '@server/lib/collections/program/schedule';
@@ -73,4 +74,52 @@ export async function syncRowsWithNewTheme(now: Date = new Date()) {
     void IndividualCollectionScheduler.syncNowOnce(c.id);
   }
   return changed.length;
+}
+
+// Rows already sent to sync for a state, so a slow sync isn't queued twice
+const hoursPending = new Map<string, { active: boolean; at: number }>();
+
+/**
+ * Rows with hours (e.g. 23:00-05:00) switch on and off within a day. Sync
+ * each one whose hours began or ended, so Plex shows or hides it.
+ */
+export async function syncRowsWithChangedHours(now: Date = new Date()) {
+  const configs = (getSettings().plex.collectionConfigs ??
+    []) as unknown as (WatchedConfig & { isActive?: boolean })[];
+  const due = configs.filter((c) => {
+    if (!c.timeRestriction?.timeWindow || c.timeRestriction.alwaysActive) {
+      return false;
+    }
+    const active =
+      !isProgramOffAir(c, now) &&
+      TimeRestrictionUtils.evaluateTimeRestriction(c.timeRestriction, now)
+        .isActive;
+    if (c.isActive === active) {
+      hoursPending.delete(c.id);
+      return false;
+    }
+    const pending = hoursPending.get(c.id);
+    if (
+      pending?.active === active &&
+      now.getTime() - pending.at < 20 * 60 * 1000
+    ) {
+      return false;
+    }
+    hoursPending.set(c.id, { active, at: now.getTime() });
+    return true;
+  });
+  if (due.length === 0) return 0;
+
+  const { IndividualCollectionScheduler } = await import(
+    '@server/lib/collections/services/IndividualCollectionScheduler'
+  );
+  for (const c of due) {
+    logger.info(`Row hours ${c.isActive ? 'ended' : 'began'}: "${c.name}"`, {
+      label: 'Program',
+      configId: c.id,
+      hours: c.timeRestriction?.timeWindow,
+    });
+    void IndividualCollectionScheduler.syncNowOnce(c.id);
+  }
+  return due.length;
 }

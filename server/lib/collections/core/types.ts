@@ -918,6 +918,16 @@ export interface TimeRestriction {
   readonly dateRanges?: readonly DateRange[];
   /** Optional days of the week when collection should be active */
   readonly weeklySchedule?: WeeklySchedule;
+  /**
+   * Optional hours ("HH:MM", server time). A window past midnight
+   * (23:00-05:00) belongs to the day it starts on.
+   */
+  readonly timeWindow?: TimeWindow;
+}
+
+export interface TimeWindow {
+  readonly start: string;
+  readonly end: string;
 }
 
 /**

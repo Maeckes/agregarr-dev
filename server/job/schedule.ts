@@ -290,6 +290,21 @@ export const startJobs = (): void => {
     cancelFn: () => collectionsQuickSync.cancel(),
   });
 
+  // Rows with hours show and hide within a day; check every 5 minutes
+  schedule.scheduleJob('0 */5 * * * *', async () => {
+    try {
+      const { syncRowsWithChangedHours } = await import(
+        '@server/lib/collections/program/themeWatcher'
+      );
+      await syncRowsWithChangedHours();
+    } catch (error) {
+      logger.warn('Row hours check failed', {
+        label: 'Jobs',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
   scheduledJobs.push({
     id: 'plex-randomize-home-order',
     name: 'Plex Randomize Home Order',
