@@ -102,7 +102,9 @@ export function resolveDaySpec(spec: string, year: number): number | null {
     const d = Number(dm[1]);
     const m = Number(dm[2]);
     if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-    return utcDay(year, m, d) + Number(dm[3] ?? 0) * DAY_MS;
+    // 29-02 in a year without it (or 31-04) means the month's last day
+    const last = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    return utcDay(year, m, Math.min(d, last)) + Number(dm[3] ?? 0) * DAY_MS;
   }
   const named = s.match(/^([a-z]+(?:-[a-z]+)*[0-9]?)([+-]\d+)?$/);
   if (named && NAMED[named[1]]) {
@@ -304,7 +306,7 @@ export const LIST_SEASONS: Record<string, { start: string; end: string }> = {
   summer: { start: '01-06', end: '31-08' },
   autumn: { start: '01-09', end: '30-11' },
   halloween: { start: '01-10', end: '31-10' },
-  winter: { start: '01-12', end: '28-02' },
+  winter: { start: '01-12', end: '29-02' },
   christmas: { start: '01-12', end: '26-12' },
 };
 

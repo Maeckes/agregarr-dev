@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyThemeToTitle,
   easterSunday,
+  eventCovers,
   isProgramOffAir,
   listInSeason,
   localDay,
@@ -281,5 +282,15 @@ describe('season rows', () => {
     for (let m = 0; m < 12; m++) {
       expect(isProgramOffAir(row, new Date(2027, m, 15))).toBe(false);
     }
+  });
+});
+
+describe('end of February', () => {
+  const winter = { name: 'Winter', start: '01-12', end: '29-02', theme: 'w' };
+  it('covers 29 Feb in leap years and stops at 28 Feb otherwise', () => {
+    expect(eventCovers(winter, localDay(new Date(2028, 1, 29)))).toBe(true);
+    expect(eventCovers(winter, localDay(new Date(2028, 2, 1)))).toBe(false);
+    expect(eventCovers(winter, localDay(new Date(2027, 1, 28)))).toBe(true);
+    expect(eventCovers(winter, localDay(new Date(2027, 2, 1)))).toBe(false);
   });
 });
