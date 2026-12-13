@@ -145,7 +145,10 @@ describe('row settings from the program page', () => {
     const hours = { start: '23:00', end: '05:00' };
     const res = await axios.put(`${base}/a`, { weekdays: null, hours });
     expect(res.data.hours).toEqual(hours);
-    expect(state.configs[0].timeRestriction?.alwaysActive).toBe(false);
+    expect(
+      (state.configs[0].timeRestriction as { alwaysActive?: boolean })
+        ?.alwaysActive
+    ).toBe(false);
 
     const days = [false, false, false, false, false, true, true];
     const both = await axios.put(`${base}/a`, { weekdays: days, hours });
@@ -155,7 +158,10 @@ describe('row settings from the program page', () => {
     const off = await axios.put(`${base}/a`, { weekdays: null, hours: null });
     expect(off.data.hours).toBeNull();
     expect(off.data.weekdays).toBeNull();
-    expect(state.configs[0].timeRestriction?.alwaysActive).toBe(true);
+    expect(
+      (state.configs[0].timeRestriction as { alwaysActive?: boolean })
+        ?.alwaysActive
+    ).toBe(true);
     await expect(
       axios.put(`${base}/a`, { hours: { start: '25:00', end: '05:00' } })
     ).rejects.toMatchObject({ response: { status: 400 } });
