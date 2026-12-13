@@ -17,6 +17,13 @@ const DAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
 const inputClass = `w-full ${fieldClass}`;
 
+interface Period {
+  name: string;
+  start: string;
+  end: string;
+  theme: string;
+}
+
 interface RowEditorProps {
   collection: ProgramCollection;
   onClose: () => void;
@@ -38,10 +45,20 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const [label, setLabel] = useState(collection.label ?? '');
   // A row that only shows during its event
   const isEvent = collection.eventOnly;
-  const firstEvent = collection.program.events?.[0];
-  const [start, setStart] = useState(firstEvent?.start ?? '');
-  const [end, setEnd] = useState(firstEvent?.end ?? '');
-  const [eventTags, setEventTags] = useState(firstEvent?.theme ?? '');
+  // Its periods, e.g. one per season; the first running one plays
+  const [periods, setPeriods] = useState<Period[]>(() =>
+    (collection.program.events?.length
+      ? collection.program.events
+      : [{ name: '', start: '', end: '', theme: '' }]
+    ).map((e) => ({
+      name: e.name ?? '',
+      start: e.start ?? '',
+      end: e.end ?? '',
+      theme: e.theme ?? '',
+    }))
+  );
+  const setPeriod = (i: number, change: Partial<Period>) =>
+    setPeriods(periods.map((p, j) => (j === i ? { ...p, ...change } : p)));
   // Monday first in the UI, Sunday first in the API
   const [days, setDays] = useState<boolean[]>(() => {
     const api = collection.weekdays ?? Array(7).fill(true);
@@ -109,14 +126,18 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             randomTheme: isEvent ? '' : values.randomTheme ?? '',
             program: isEvent
               ? {
-                  events: [
-                    {
-                      name: label.trim() || title.trim() || eventTags.trim(),
-                      start: start.trim(),
-                      end: end.trim(),
-                      theme: eventTags.trim(),
-                    },
-                  ],
+                  events: periods
+                    .filter((p) => p.start.trim() && p.theme.trim())
+                    .map((p) => ({
+                      name:
+                        (periods.length > 1 && p.name.trim()) ||
+                        label.trim() ||
+                        title.trim() ||
+                        p.theme.trim(),
+                      start: p.start.trim(),
+                      end: p.end.trim(),
+                      theme: p.theme.trim(),
+                    })),
                 }
               : {
                   ...(values.program ?? {}),
@@ -176,30 +197,7 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
-            {isEvent ? (
-              <>
-                <div className="w-28">
-                  <label className="text-label">
-                    From
-                    <input
-                      className={`${inputClass} mt-1`}
-                      value={start}
-                      onChange={(e) => setStart(e.target.value)}
-                    />
-                  </label>
-                </div>
-                <div className="w-28">
-                  <label className="text-label">
-                    To
-                    <input
-                      className={`${inputClass} mt-1`}
-                      value={end}
-                      onChange={(e) => setEnd(e.target.value)}
-                    />
-                  </label>
-                </div>
-              </>
-            ) : (
+            {isEvent ? null : (
               <div>
                 <div className="text-label">Days</div>
                 <div className="mt-1 flex gap-1">
@@ -298,14 +296,82 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
           </div>
 
           {isEvent ? (
-            <div>
-              <div className="text-label">Tags</div>
-              <div className="mt-1">
-                <TagPicker
-                  tags={splitTags(eventTags)}
-                  onChange={(tags) => setEventTags(tags.join(', '))}
-                />
-              </div>
+            <div className="space-y-4">
+              {periods.map((p, i) => (
+                <div key={i} className="space-y-2">
+                  <div className="flex flex-wrap items-end gap-4">
+                    {periods.length > 1 && (
+                      <div className="min-w-[8rem] flex-1">
+                        <label className="text-label">
+                          Period
+                          <input
+                            className={`${inputClass} mt-1`}
+                            placeholder="Winter"
+                            value={p.name}
+                            onChange={(e) =>
+                              setPeriod(i, { name: e.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
+                    <div className="w-28">
+                      <label className="text-label">
+                        From
+                        <input
+                          className={`${inputClass} mt-1`}
+                          value={p.start}
+                          onChange={(e) =>
+                            setPeriod(i, { start: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="w-28">
+                      <label className="text-label">
+                        To
+                        <input
+                          className={`${inputClass} mt-1`}
+                          value={p.end}
+                          onChange={(e) =>
+                            setPeriod(i, { end: e.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                    {periods.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Remove period"
+                        className="pb-2 text-stone-400 hover:text-red-400"
+                        onClick={() =>
+                          setPeriods(periods.filter((_, j) => j !== i))
+                        }
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  <TagPicker
+                    tags={splitTags(p.theme)}
+                    onChange={(tags) =>
+                      setPeriod(i, { theme: tags.join(', ') })
+                    }
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                className="text-sm text-stone-400 hover:text-white"
+                onClick={() =>
+                  setPeriods([
+                    ...periods,
+                    { name: '', start: '', end: '', theme: '' },
+                  ])
+                }
+              >
+                + Period
+              </button>
             </div>
           ) : (
             <ProgramSection

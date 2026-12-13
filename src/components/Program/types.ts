@@ -121,7 +121,9 @@ export const rowName = (c: ProgramCollection) =>
 
 /** "20-12 – 26-12" for a row that only runs during its event */
 export const eventRange = (c: ProgramCollection) => {
-  const e = c.program.events?.[0];
+  const events = c.program.events ?? [];
+  if (events.length > 1) return `${events.length} periods`;
+  const e = events[0];
   return e ? `${e.start} – ${e.end}` : '';
 };
 

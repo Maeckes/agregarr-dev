@@ -218,7 +218,7 @@ describe('list seasons', () => {
   });
 
   it('skips a list out of its season', () => {
-    const dec = new Date(2026, 11, 10);
+    const dec = new Date(2026, 11, 22);
     const oct = new Date(2026, 9, 10);
     expect(listInSeason(undefined, 'Cozy Fall Movies', dec)).toBe(false);
     expect(listInSeason(undefined, 'Cozy Fall Movies', oct)).toBe(true);
@@ -254,5 +254,32 @@ describe('rotation picked by hand', () => {
     expect(rotationThemeIndex(picked, nextWeek)).toBe(
       rotationThemeIndex(rotation, nextWeek)
     );
+  });
+});
+
+describe('season rows', () => {
+  const program = {
+    events: [
+      { name: 'Spring', start: '20-03', end: '20-06', theme: 'spring' },
+      { name: 'Summer', start: '21-06', end: '22-09', theme: 'summer' },
+      { name: 'Autumn', start: '23-09', end: '20-12', theme: 'autumn' },
+      { name: 'Winter', start: '21-12', end: '19-03', theme: 'winter, snow' },
+    ],
+  };
+  const row = { subtype: 'random', program };
+
+  it('plays the season of the day all year', () => {
+    const at = (m: number, d: number) =>
+      resolveActiveTheme(program, undefined, new Date(2027, m - 1, d))
+        ?.eventName;
+    expect(at(12, 20)).toBe('Autumn');
+    expect(at(12, 21)).toBe('Winter');
+    expect(at(1, 15)).toBe('Winter');
+    expect(at(3, 20)).toBe('Spring');
+    expect(at(6, 21)).toBe('Summer');
+    expect(at(9, 23)).toBe('Autumn');
+    for (let m = 0; m < 12; m++) {
+      expect(isProgramOffAir(row, new Date(2027, m, 15))).toBe(false);
+    }
   });
 });
