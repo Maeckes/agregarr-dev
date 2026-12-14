@@ -79,6 +79,28 @@ export class IndividualCollectionScheduler {
   private static libraryQueues: Map<string, LibraryQueue> = new Map();
   /** Rows synced by hand right now (draw now, save) */
   private static manualSyncs = new Set<string>();
+  // Failed scheduled syncs (Plex busy, 503s) try again a few times
+  private static retries = new Map<string, number>();
+  private static readonly RETRY_MINUTES = [5, 10, 20];
+
+  /** Try a failed scheduled sync again in a few minutes, a few times */
+  private static scheduleRetry(collectionId: string, name: string): void {
+    const attempt = this.retries.get(collectionId) ?? 0;
+    const minutes = this.RETRY_MINUTES[attempt];
+    if (minutes === undefined) {
+      this.retries.delete(collectionId);
+      return;
+    }
+    this.retries.set(collectionId, attempt + 1);
+    logger.info(`Sync of "${name}" failed, trying again in ${minutes} min`, {
+      label: 'Individual Collection Scheduler',
+      collectionId,
+      attempt: attempt + 1,
+    });
+    setTimeout(() => {
+      void this.queueCollectionSync(collectionId);
+    }, minutes * 60 * 1000);
+  }
 
   /** True while the row syncs, by hand or from its schedule */
   public static isCollectionSyncing(collectionId: string): boolean {
@@ -880,11 +902,13 @@ export class IndividualCollectionScheduler {
       // Update sync status based on result (all methods save internally)
       if (result.error) {
         settings.setCollectionSyncError(collectionId, result.error);
+        this.scheduleRetry(collectionId, collectionConfig.name);
       } else if (result.warning) {
         settings.setCollectionSyncWarning(collectionId, result.warning);
       } else {
         settings.markCollectionSynced(collectionId, 'collection');
       }
+      if (!result.error) this.retries.delete(collectionId);
 
       // Sync Plex collection ordering after collection sync
       const { HubSyncService } = await import(
@@ -915,6 +939,7 @@ export class IndividualCollectionScheduler {
       );
       const settings = getSettings();
       settings.setCollectionSyncError(collectionId, errorMessage);
+      this.scheduleRetry(collectionId, collectionId);
     } finally {
       // Always release the API, regardless of success or failure
       const settings = getSettings();

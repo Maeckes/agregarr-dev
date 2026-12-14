@@ -237,6 +237,7 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
     let updated = 0;
     let mutated = false;
     let warning: string | undefined;
+    let processingError: string | undefined;
     const errors: CollectionSyncError[] = [];
 
     // Filter configs for this source
@@ -355,6 +356,10 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
           if (result.warning) {
             warning = result.warning;
           }
+          // A failed Plex step (e.g. 503s) still returns a result; pass it on
+          // so a scheduled sync can try again
+          const stepError = (result as { error?: string }).error;
+          if (stepError) processingError = stepError;
 
           // Apply overlays if enabled for this collection
           // Extract rating key from result (handles both MediaProcessingResult and custom result types)
@@ -457,11 +462,13 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
         created,
         updated,
         mutated: mutated || created > 0,
-        ...(failure && {
-          error: failure.originalError
-            ? `${failure.message}: ${failure.originalError.message}`
-            : failure.message,
-        }),
+        ...(failure
+          ? {
+              error: failure.originalError
+                ? `${failure.message}: ${failure.originalError.message}`
+                : failure.message,
+            }
+          : processingError && { error: processingError }),
         ...(warning && { warning }),
         details: {
           processingTime: Date.now() - startTime,
