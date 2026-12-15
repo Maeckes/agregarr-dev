@@ -55,6 +55,7 @@ interface ConfigLike {
   ownListsOnly?: boolean;
   ownListsInOrder?: boolean;
   favoriteShare?: number;
+  likedLists?: OwnList[];
   nextRandomUrl?: string;
   customSyncSchedule?: {
     enabled?: boolean;
@@ -113,6 +114,10 @@ class ProgramValidationError extends Error {}
 
 const LIST_URL =
   /^https:\/\/(www\.)?(letterboxd\.com|mdblist\.com|themoviedb\.org\/list)\/\S+$/i;
+
+/** Same list whatever the slash or case */
+const sameListKey = (url: string) =>
+  url.trim().replace(/\/+$/, '').toLowerCase();
 
 function validateOwnLists(input: unknown): OwnList[] {
   if (!Array.isArray(input)) {
@@ -310,6 +315,7 @@ function summary(c: ConfigLike) {
     // How often the row draws a new list: its own schedule, else every sync
     newListEvery: newListEvery(c),
     favoriteShare: c.favoriteShare ?? 33,
+    likedLists: c.likedLists ?? [],
     label: c.programLabel ?? '',
     blockedLists: c.blockedLists ?? [],
     title:
@@ -529,6 +535,32 @@ function applyUpdate(
       );
     }
     updated.nextRandomUrl = url;
+  }
+  // 👍 "again": the list comes back under the theme it plays for now
+  if (body.like !== undefined || body.unlike !== undefined) {
+    const raw = body.like ?? body.unlike;
+    const url = typeof raw === 'string' ? raw.trim() : '';
+    if (!LIST_URL.test(url)) {
+      throw new ProgramValidationError('like must be a list URL');
+    }
+    const key = sameListKey(url);
+    const rest = (updated.likedLists ?? []).filter(
+      (l) => sameListKey(l.url) !== key
+    );
+    if (body.like !== undefined) {
+      const theme = resolveActiveTheme(
+        updated.program,
+        updated.randomTheme
+      )?.theme;
+      const tags = theme ? themeTags(theme) : [];
+      const title = String(body.title ?? '').trim();
+      rest.push({
+        url,
+        ...(title && { title }),
+        ...(tags.length > 0 && { tags }),
+      });
+    }
+    updated.likedLists = rest;
   }
   if (body.favoriteShare !== undefined) {
     const share = Number(body.favoriteShare);

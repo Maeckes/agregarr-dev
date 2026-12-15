@@ -31,13 +31,11 @@ interface RowEditorProps {
   onSaved: () => void;
 }
 
-/** What the "Custom & starred lists" choice does, in one line */
-const shareHint = (only: boolean, share: number) =>
+/** What the "Marked lists" choice does, in one line */
+const shareHint = (only: boolean) =>
   only
-    ? 'Draws only from your custom and starred lists.'
-    : `About ${
-        share <= 10 ? '1 in 10' : share <= 33 ? '1 in 3' : '2 in 3'
-      } draws pick one of your custom or starred lists, the rest found lists. Yours may come back after 30 days.`;
+    ? 'Draws only from your custom, starred and liked lists.'
+    : 'The more lists you mark, the more often one of them comes back (up to 7 in 10 draws). The rest are new lists.';
 
 const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const { addToast } = useToasts();
@@ -70,7 +68,6 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const [to, setTo] = useState(collection.hours?.end ?? '05:00');
   const [ownOnly, setOwnOnly] = useState(!!collection.ownListsOnly);
   const [inOrder, setInOrder] = useState(!!collection.ownListsInOrder);
-  const [share, setShare] = useState(collection.favoriteShare ?? 33);
   const [every, setEvery] = useState(collection.newListEvery ?? 'sync');
   const [own, setOwn] = useState<OwnList[]>(collection.ownLists ?? []);
   const [blocked, setBlocked] = useState<string[]>(
@@ -157,7 +154,6 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             ownLists: own,
             ownListsOnly: ownOnly,
             ownListsInOrder: ownOnly && inOrder,
-            favoriteShare: share,
             newListEvery: every,
             blockedLists: blocked,
           });
@@ -292,24 +288,19 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
           </div>
 
           <div>
-            <div className="text-label">Custom &amp; starred lists</div>
+            <div className="text-label">Marked lists</div>
             <div className="mt-1 inline-flex rounded-md bg-stone-800 p-0.5">
               {[
-                { only: false, share: 10, label: 'Rarely' },
-                { only: false, share: 33, label: 'Sometimes' },
-                { only: false, share: 66, label: 'Often' },
-                { only: true, share, label: 'Only' },
+                { only: false, label: 'Mixed' },
+                { only: true, label: 'Only' },
               ].map((o) => (
                 <button
                   key={o.label}
-                  title={shareHint(o.only, o.share)}
+                  title={shareHint(o.only)}
                   type="button"
-                  onClick={() => {
-                    setOwnOnly(o.only);
-                    setShare(o.share);
-                  }}
+                  onClick={() => setOwnOnly(o.only)}
                   className={`rounded px-3 py-1.5 text-sm ${
-                    ownOnly === o.only && (o.only || share === o.share)
+                    ownOnly === o.only
                       ? 'bg-stone-600 font-semibold text-white'
                       : 'text-gray-400 hover:text-white'
                   }`}
@@ -435,8 +426,10 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
           />
 
           <HistoryPanel
+            rowId={collection.id}
             history={collection.history ?? []}
             own={own}
+            liked={collection.likedLists ?? []}
             onStar={addOwn}
           />
 

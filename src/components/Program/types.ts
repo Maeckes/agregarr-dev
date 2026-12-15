@@ -32,6 +32,8 @@ export interface ProgramCollection {
   newListEvery?: 'sync' | 'day' | 'week' | 'custom';
   /** % of draws that prefer custom and starred lists */
   favoriteShare?: number;
+  /** Lists marked to come back ("again"), tagged with their theme */
+  likedLists?: OwnList[];
   blockedLists?: string[];
   /** index = Date.getDay(); null = every day */
   weekdays?: boolean[] | null;

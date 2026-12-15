@@ -119,6 +119,7 @@ export interface CollectionConfig {
   /** Play the custom lists one after another instead of at random */
   readonly ownListsInOrder?: boolean;
   readonly nextRandomUrl?: string; // Random lists: list picked by hand for the next draw
+  readonly likedLists?: RandomOwnList[]; // Random lists: marked "again", tags = theme they were liked for
   readonly favoriteShare?: number; // Random lists: % of draws preferring custom and starred lists (default 33) // Random lists: draw only from ownLists
   readonly blockedLists?: string[]; // Random lists: never draw these URLs
   readonly lastRandomTitle?: string; // Random lists: title of the list shown now

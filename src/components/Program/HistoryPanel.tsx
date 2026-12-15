@@ -1,8 +1,15 @@
 import { errorText, ListLink } from '@app/components/Program/ListsPanel';
 import type { HistoryEntry, OwnList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
-import { StarIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
+import {
+  HandThumbUpIcon,
+  StarIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
+import {
+  HandThumbUpIcon as HandThumbUpSolidIcon,
+  StarIcon as StarSolidIcon,
+} from '@heroicons/react/24/solid';
 import axios from 'axios';
 import { useState } from 'react';
 import { useToasts } from 'react-toast-notifications';
@@ -14,18 +21,48 @@ const dayLabel = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 interface HistoryPanelProps {
+  rowId: string;
   history: HistoryEntry[];
   own: OwnList[];
+  liked: OwnList[];
   /** Add the list to the row's custom lists */
   onStar: (list: { url: string; title: string }) => void;
 }
 
 /** Lists the row showed before, newest first: keep one, or block it */
-const HistoryPanel = ({ history, own, onStar }: HistoryPanelProps) => {
+const HistoryPanel = ({
+  rowId,
+  history,
+  own,
+  liked,
+  onStar,
+}: HistoryPanelProps) => {
   const { addToast } = useToasts();
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
+  const [likes, setLikes] = useState<Set<string>>(
+    () => new Set(liked.map((l) => norm(l.url)))
+  );
   if (history.length === 0) return null;
+
+  /** 👍: the list comes back in a later draw (after its cooldown) */
+  const toggleLike = async (h: { url: string; title: string }) => {
+    const on = likes.has(norm(h.url));
+    try {
+      await axios.put(
+        `/api/v1/program/${rowId}`,
+        on ? { unlike: h.url } : { like: h.url, title: h.title }
+      );
+      setLikes((s) => {
+        const next = new Set(s);
+        if (on) next.delete(norm(h.url));
+        else next.add(norm(h.url));
+        return next;
+      });
+    } catch (e) {
+      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+    }
+  };
 
   const block = async (h: { url: string; title: string }) => {
     try {
@@ -54,6 +91,7 @@ const HistoryPanel = ({ history, own, onStar }: HistoryPanelProps) => {
           const title = h.title || listNameFromUrl(h.url);
           const starred = own.some((l) => norm(l.url) === norm(h.url));
           const isBlocked = blocked.has(norm(h.url));
+          const isLiked = likes.has(norm(h.url));
           return (
             <div
               key={`${h.url}-${h.at}`}
@@ -67,6 +105,30 @@ const HistoryPanel = ({ history, own, onStar }: HistoryPanelProps) => {
               <div className="min-w-0 flex-1">
                 <ListLink url={h.url} title={title} />
               </div>
+              {!starred && (
+                <button
+                  type="button"
+                  aria-label={isLiked ? 'Liked' : 'Like'}
+                  title={
+                    isLiked
+                      ? 'Liked: comes back later'
+                      : 'Like: show this list again later'
+                  }
+                  disabled={isBlocked}
+                  onClick={() => toggleLike({ url: h.url, title })}
+                  className={`shrink-0 rounded p-0.5 hover:bg-stone-600 ${
+                    isLiked
+                      ? 'text-orange-400'
+                      : 'text-gray-500 hover:text-white'
+                  }`}
+                >
+                  {isLiked ? (
+                    <HandThumbUpSolidIcon className="h-4 w-4" />
+                  ) : (
+                    <HandThumbUpIcon className="h-4 w-4" />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={starred ? 'Custom list' : 'Add to custom lists'}

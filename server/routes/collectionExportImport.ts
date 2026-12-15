@@ -44,6 +44,7 @@ const portableFields = [
   'ownLists',
   'ownListsOnly',
   'ownListsInOrder',
+  'likedLists',
   'favoriteShare',
   'programLabel',
   'blockedLists',

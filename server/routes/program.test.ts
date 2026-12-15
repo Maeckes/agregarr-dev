@@ -229,3 +229,16 @@ describe('row history and problems', () => {
     expect((await http.get(`${base}/b`)).data.problem).toContain('Crime: Noir');
   });
 });
+
+describe('like a list', () => {
+  it('keeps it with the theme the row plays now and can take it back', async () => {
+    const url = 'https://mdblist.com/lists/a/crime-gems';
+    let res = await http.put(`${base}/b`, { like: url, title: 'Crime gems' });
+    expect(res.status).toBe(200);
+    expect(res.data.likedLists).toEqual([
+      { url, title: 'Crime gems', tags: ['crime'] },
+    ]);
+    res = await http.put(`${base}/b`, { unlike: `${url}/` });
+    expect(res.data.likedLists).toEqual([]);
+  });
+});

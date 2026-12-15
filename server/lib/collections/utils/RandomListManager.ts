@@ -470,7 +470,14 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
    * Get a random URL with title for a given source type with optional media type validation
    */
   /** Share of draws (%) that prefer the user's own and kept lists */
-  private static readonly DEFAULT_FAVORITE_SHARE = 33;
+  /** Cap of draws that prefer marked lists, so new lists keep coming */
+  public static readonly MARKED_SHARE_CAP = 70;
+
+  /** % of draws that prefer the row's marked lists: 2 ≈ 1 in 5, 10 ≈ 1 in 2 */
+  public static markedShare(marked: number): number {
+    if (marked <= 0) return 0;
+    return Math.min(this.MARKED_SHARE_CAP, (100 * marked) / (marked + 8));
+  }
   /** Days before the user's own and kept lists may come back */
   private static readonly FAVORITE_COOLDOWN_DAYS = 30;
 
@@ -978,10 +985,16 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** The row's own settings: lists it added, lists it blocked */
   private static async getRowLists(configId?: string): Promise<{
     own: { url: string; title?: string; tags?: string[] }[];
+    liked: { url: string; title?: string; tags?: string[] }[];
     ownOnly: boolean;
     blocked: Set<string>;
   }> {
-    const empty = { own: [], ownOnly: false, blocked: new Set<string>() };
+    const empty = {
+      own: [],
+      liked: [],
+      ownOnly: false,
+      blocked: new Set<string>(),
+    };
     if (!configId) return empty;
     try {
       const { getSettings } = await import('@server/lib/settings');
@@ -994,9 +1007,11 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         ownLists?: { url: string; title?: string; tags?: string[] }[];
         ownListsOnly?: boolean;
         blockedLists?: string[];
+        likedLists?: { url: string; title?: string; tags?: string[] }[];
       };
       return {
         own: Array.isArray(c.ownLists) ? c.ownLists : [],
+        liked: Array.isArray(c.likedLists) ? c.likedLists : [],
         ownOnly: !!c.ownListsOnly,
         blocked: new Set((c.blockedLists ?? []).map(normalizeListUrl)),
       };
@@ -1015,25 +1030,36 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     urls: string[],
     theme?: string
   ): Promise<string[]> {
-    const { own, ownOnly, blocked } = await this.getRowLists(configId);
+    const { own, liked, ownOnly, blocked } = await this.getRowLists(configId);
     for (const key of this.blockedListKeys()) blocked.add(key);
     const mine = own.filter((l) => ownListFits(l.url, sourceType));
     let fitting = mine;
+    // Lists marked "again": back under the theme they were liked for
+    let likedFitting = liked.filter((l) => ownListFits(l.url, sourceType));
     if (theme?.trim()) {
       const { themeTags, flatTags, tagMatches } = await import(
         '@server/lib/collections/program/schedule'
       );
       const wanted = themeTags(theme);
-      const tagged = mine.filter((l) =>
-        wanted.some((w) => tagMatches(w, flatTags(l.tags ?? [])))
-      );
+      const fits = (l: { tags?: string[] }) =>
+        wanted.some((w) => tagMatches(w, flatTags(l.tags ?? [])));
+      const tagged = mine.filter(fits);
       const untagged = mine.filter((l) => !(l.tags ?? []).length);
       fitting = tagged.length > 0 ? tagged : ownOnly ? mine : untagged;
+      likedFitting = likedFitting.filter(
+        (l) => !(l.tags ?? []).length || fits(l)
+      );
+    } else {
+      likedFitting = likedFitting.filter((l) => !(l.tags ?? []).length);
     }
-    const base = ownOnly && mine.length > 0 ? [] : urls;
+    const base = ownOnly && mine.length + likedFitting.length > 0 ? [] : urls;
     const seen = new Set<string>();
     const result: string[] = [];
-    for (const url of [...fitting.map((l) => l.url), ...base]) {
+    for (const url of [
+      ...fitting.map((l) => l.url),
+      ...likedFitting.map((l) => l.url),
+      ...base,
+    ]) {
       const key = normalizeListUrl(url);
       if (seen.has(key) || blocked.has(key)) continue;
       seen.add(key);
@@ -1443,14 +1469,15 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     coolingDown: Set<string>;
     lastUsed: Map<string, number>;
     favorites: Set<string>;
-    favoriteShare: number;
+    liked: Set<string>;
   }> {
     const inUse = new Set<string>();
     const coolingDown = new Set<string>();
     const lastUsed = new Map<string, number>();
     // The user's lists: the row's custom lists and lists kept in the library
     const favorites = new Set<string>();
-    let favoriteShare = this.DEFAULT_FAVORITE_SHARE;
+    // Lists the user marked to come again (after the usual cooldown)
+    const liked = new Set<string>();
     try {
       const { getSettings } = await import('@server/lib/settings');
       const configs = (getSettings().plex.collectionConfigs || []) as {
@@ -1520,17 +1547,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
         const rowCfg = own.config as {
           ownLists?: { url: string }[];
-          favoriteShare?: number;
+          likedLists?: { url: string }[];
         };
         for (const l of rowCfg.ownLists ?? [])
           favorites.add(normalizeListUrl(l.url));
-        if (
-          typeof rowCfg.favoriteShare === 'number' &&
-          rowCfg.favoriteShare >= 0 &&
-          rowCfg.favoriteShare <= 100
-        ) {
-          favoriteShare = rowCfg.favoriteShare;
-        }
+        for (const l of rowCfg.likedLists ?? [])
+          liked.add(normalizeListUrl(l.url));
       }
       for (const [key, e] of Object.entries(this.readListLibrary())) {
         if (e.tags?.length && !e.blocked) favorites.add(key);
@@ -1553,7 +1575,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    return { inUse, coolingDown, lastUsed, favorites, favoriteShare };
+    return { inUse, coolingDown, lastUsed, favorites, liked };
   }
 
   /**
@@ -1569,7 +1591,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       coolingDown: Set<string>;
       lastUsed: Map<string, number>;
       favorites?: Set<string>;
-      favoriteShare?: number;
+      liked?: Set<string>;
     },
     random: () => number = Math.random
   ): { ranked: string[]; freshCount: number } {
@@ -1595,12 +1617,14 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const lru = (a: string, b: string) =>
       (usage.lastUsed.get(normalizeListUrl(a)) ?? 0) -
       (usage.lastUsed.get(normalizeListUrl(b)) ?? 0);
-    // Now and then (favoriteShare %) the user's own lists go first
-    const favoritesFirst =
-      !!usage.favorites?.size &&
-      random() * 100 < (usage.favoriteShare ?? this.DEFAULT_FAVORITE_SHARE);
     const isFavorite = (u: string) =>
       !!usage.favorites?.has(normalizeListUrl(u));
+    const isLiked = (u: string) =>
+      !isFavorite(u) && !!usage.liked?.has(normalizeListUrl(u));
+    // The more lists the user marked, the more often one of them goes first
+    const marked = urls.filter((u) => isFavorite(u) || isLiked(u)).length;
+    const favoritesFirst =
+      marked > 0 && random() * 100 < this.markedShare(marked);
     const freshOrder = shuffle(fresh);
     // Lists checked overnight first: the draw needs no slow page fetch
     const validated = this.readValidated();
@@ -1610,7 +1634,19 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     };
     freshOrder.sort((a, b) => prepared(b) - prepared(a));
     if (favoritesFirst) {
-      freshOrder.sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)));
+      // A starred list weighs three times a list marked "again"
+      const weight = (u: string) => (isFavorite(u) ? 3 : isLiked(u) ? 1 : 0);
+      const total = freshOrder.reduce((sum, u) => sum + weight(u), 0);
+      let pick = random() * total;
+      const first = freshOrder.find((u) => {
+        pick -= weight(u);
+        return weight(u) > 0 && pick < 0;
+      });
+      freshOrder.sort((a, b) => Number(weight(b) > 0) - Number(weight(a) > 0));
+      if (first) {
+        freshOrder.splice(freshOrder.indexOf(first), 1);
+        freshOrder.unshift(first);
+      }
     }
     return {
       ranked: [

@@ -14,10 +14,14 @@ import {
 import {
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
+  HandThumbUpIcon,
   PencilIcon,
   StarIcon,
 } from '@heroicons/react/24/outline';
-import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
+import {
+  HandThumbUpIcon as HandThumbUpSolidIcon,
+  StarIcon as StarSolidIcon,
+} from '@heroicons/react/24/solid';
 import {
   localDay,
   rotationPeriod,
@@ -140,6 +144,36 @@ const RowsView = ({
         appearance: 'success',
         autoDismiss: true,
       });
+      onChanged();
+    } catch (e) {
+      const message = axios.isAxiosError(e)
+        ? (e.response?.data as { message?: string })?.message ?? e.message
+        : String(e);
+      addToast(message, { appearance: 'error', autoDismiss: true });
+    }
+  };
+
+  const isLiked = (c: ProgramCollection, url: string) =>
+    !!c.likedLists?.some((l) => norm(l.url) === norm(url));
+
+  /** 👍 the list the row shows now: it comes back after its cooldown */
+  const likeCurrent = async (c: ProgramCollection) => {
+    const current = c.current;
+    if (!current) return;
+    const liked = isLiked(c, current.url);
+    try {
+      await axios.put(
+        `/api/v1/program/${c.id}`,
+        liked
+          ? { unlike: current.url }
+          : { like: current.url, title: current.title }
+      );
+      if (!liked) {
+        addToast('Comes back in a later draw.', {
+          appearance: 'success',
+          autoDismiss: true,
+        });
+      }
       onChanged();
     } catch (e) {
       const message = axios.isAxiosError(e)
@@ -344,6 +378,28 @@ const RowsView = ({
                         )}
                       </div>
                     </button>
+                    {c.current?.url && !isCustom(c, c.current.url) && (
+                      <button
+                        type="button"
+                        title={
+                          isLiked(c, c.current.url)
+                            ? 'Liked: comes back later'
+                            : 'Like: show this list again later'
+                        }
+                        onClick={() => likeCurrent(c)}
+                        className={`rounded p-2 hover:bg-stone-700 ${
+                          isLiked(c, c.current.url)
+                            ? 'text-orange-400'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {isLiked(c, c.current.url) ? (
+                          <HandThumbUpSolidIcon className="h-4 w-4" />
+                        ) : (
+                          <HandThumbUpIcon className="h-4 w-4" />
+                        )}
+                      </button>
+                    )}
                     {c.current?.url && (
                       <button
                         type="button"

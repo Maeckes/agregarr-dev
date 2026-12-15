@@ -752,3 +752,78 @@ describe('lists checked in advance', () => {
     expect(fetchPage).not.toHaveBeenCalled();
   });
 });
+
+describe('marked lists (star and like)', () => {
+  it('get a larger share the more there are, up to 70%', () => {
+    expect(RandomListManager.markedShare(0)).toBe(0);
+    expect(RandomListManager.markedShare(2)).toBe(20);
+    expect(Math.round(RandomListManager.markedShare(10))).toBe(56);
+    expect(RandomListManager.markedShare(100)).toBe(70);
+  });
+
+  it('a liked list can go first, a starred one more often', () => {
+    const rank = (
+      RandomListManager as unknown as {
+        rankRandomCandidates: (
+          urls: string[],
+          usage: unknown,
+          random?: () => number
+        ) => { ranked: string[] };
+      }
+    ).rankRandomCandidates.bind(RandomListManager);
+    const urls = Array.from(
+      { length: 10 },
+      (_, i) => `https://letterboxd.com/u/list/m${i}/`
+    );
+    const usage = {
+      inUse: new Set<string>(),
+      coolingDown: new Set<string>(),
+      lastUsed: new Map<string, number>(),
+      favorites: new Set([normalizeListUrl(urls[2])]),
+      liked: new Set([normalizeListUrl(urls[7])]),
+    };
+    const firsts = Array.from(
+      { length: 400 },
+      () => rank(urls, usage, Math.random).ranked[0]
+    );
+    const star = firsts.filter((u) => u === urls[2]).length;
+    const like = firsts.filter((u) => u === urls[7]).length;
+    expect(like).toBeGreaterThan(0);
+    expect(star).toBeGreaterThan(like);
+  });
+
+  it('liked lists join the row only under the theme they were liked for', async () => {
+    state.settings = {
+      plex: {
+        collectionConfigs: [
+          {
+            id: 'r',
+            likedLists: [
+              {
+                url: 'https://letterboxd.com/a/list/noir-night/',
+                tags: ['noir'],
+              },
+              { url: 'https://letterboxd.com/a/list/any/' },
+            ],
+          },
+        ],
+      },
+    };
+    const apply = (
+      RandomListManager as unknown as {
+        applyRowLists(
+          id: string,
+          source: string,
+          urls: string[],
+          theme?: string
+        ): Promise<string[]>;
+      }
+    ).applyRowLists.bind(RandomListManager);
+    const noir = await apply('r', 'letterboxd', [], 'noir');
+    expect(noir).toContain('https://letterboxd.com/a/list/noir-night/');
+    expect(noir).toContain('https://letterboxd.com/a/list/any/');
+    const horror = await apply('r', 'letterboxd', [], 'horror');
+    expect(horror).not.toContain('https://letterboxd.com/a/list/noir-night/');
+    state.settings = undefined;
+  });
+});
