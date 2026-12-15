@@ -807,12 +807,7 @@ class PlexHubManager {
         { label: 'Plex API', sectionId, identifier, attempt: attempt + 1 }
       );
     }
-    logger.warn(`Home row title did not update to "${title}"`, {
-      label: 'Plex API',
-      sectionId,
-      identifier,
-    });
-    return true;
+    throw new Error(`Home row title did not update to "${title}"`);
   }
 
   /**

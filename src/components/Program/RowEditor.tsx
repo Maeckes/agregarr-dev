@@ -1,5 +1,6 @@
 import ProgramSection from '@app/components/Collections/FormSections/ProgramSection';
 import Button from '@app/components/Common/Button';
+import HistoryPanel from '@app/components/Program/HistoryPanel';
 import ListsPanel, {
   errorText,
   fieldClass,
@@ -431,6 +432,12 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
             rowBlocked={blocked}
             onAllowRow={(url) => setBlocked(blocked.filter((b) => b !== url))}
             onShowNow={showNow}
+          />
+
+          <HistoryPanel
+            history={collection.history ?? []}
+            own={own}
+            onStar={addOwn}
           />
 
           <div className="flex items-center justify-between border-t border-stone-700 pt-4">

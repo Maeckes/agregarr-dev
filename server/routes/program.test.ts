@@ -196,3 +196,36 @@ describe('own and blocked lists', () => {
     ).rejects.toMatchObject({ response: { status: 400 } });
   });
 });
+
+describe('row history and problems', () => {
+  it('shows past lists newest first with their titles', async () => {
+    state.configs[0] = {
+      ...state.configs[0],
+      randomListHistory: [
+        { url: 'https://x/old', usedAt: '2026-12-01T00:00:00Z' },
+        {
+          url: 'https://x/new',
+          usedAt: '2026-12-10T00:00:00Z',
+          title: 'Rainy day films',
+        },
+      ],
+    };
+    const res = await http.get(`${base}/a`);
+    expect(res.data.history).toEqual([
+      {
+        url: 'https://x/new',
+        title: 'Rainy day films',
+        at: '2026-12-10T00:00:00Z',
+      },
+      { url: 'https://x/old', title: '', at: '2026-12-01T00:00:00Z' },
+    ]);
+    expect(res.data.problem).toBeNull();
+  });
+
+  it('flags a failed sync and a stale Plex title', async () => {
+    state.configs[0] = { ...state.configs[0], lastSyncError: 'Plex 503' };
+    state.configs[1] = { ...state.configs[1], hubTitleStale: 'Crime: Noir' };
+    expect((await http.get(`${base}/a`)).data.problem).toContain('Plex 503');
+    expect((await http.get(`${base}/b`)).data.problem).toContain('Crime: Noir');
+  });
+});

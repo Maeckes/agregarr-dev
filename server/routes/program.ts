@@ -66,6 +66,10 @@ interface ConfigLike {
   lastRandomDrawnAt?: string;
   lastSyncedAt?: string;
   blockedLists?: string[];
+  randomListHistory?: { url: string; usedAt: string; title?: string }[];
+  lastSyncError?: string;
+  lastSyncErrorAt?: string;
+  hubTitleStale?: string;
 
   timeRestriction?: {
     alwaysActive?: boolean;
@@ -313,7 +317,24 @@ function summary(c: ConfigLike) {
     randomTheme: c.randomTheme ?? '',
     program: c.program ?? {},
     eventOnly: isEventOnlyProgram(c.program, c.randomTheme),
+    // Lists the row showed before, newest first
+    history: (c.randomListHistory ?? [])
+      .slice(-HISTORY_SHOWN)
+      .reverse()
+      .map((h) => ({ url: h.url, title: h.title ?? '', at: h.usedAt })),
+    problem: rowProblem(c),
   };
+}
+
+const HISTORY_SHOWN = 12;
+
+/** Something on the row that needs a look: failed sync, stale Plex title */
+function rowProblem(c: ConfigLike): string | null {
+  if (c.lastSyncError) return `Last sync failed: ${c.lastSyncError}`;
+  if (c.hubTitleStale) {
+    return `Plex still shows an old title instead of "${c.hubTitleStale}"`;
+  }
+  return null;
 }
 
 const NEW_LIST_PRESETS: Record<string, string> = { day: '1d', week: '1w' };

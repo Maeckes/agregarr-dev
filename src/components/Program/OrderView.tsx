@@ -178,6 +178,15 @@ const OrderView = ({ collections }: { collections: ProgramCollection[] }) => {
                 const row = program.get(item.id);
                 const fixed = !row && configType === 'collection';
                 const days = daysOf(item);
+                const problem =
+                  row?.problem ??
+                  (item.lastSyncError
+                    ? `Last sync failed: ${String(item.lastSyncError)}`
+                    : item.hubTitleStale
+                    ? `Plex still shows an old title instead of "${String(
+                        item.hubTitleStale
+                      )}"`
+                    : null);
                 const off =
                   item.isActive === false &&
                   item.timeRestriction?.removeFromPlexWhenInactive;
@@ -204,6 +213,13 @@ const OrderView = ({ collections }: { collections: ProgramCollection[] }) => {
                     <span className={off ? 'text-gray-500' : 'text-white'}>
                       {row ? rowName(row) : item.name}
                     </span>
+                    {problem && (
+                      <span
+                        title={problem}
+                        aria-label={problem}
+                        className="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                      />
+                    )}
                     {row && (
                       <span className="text-xs text-orange-400">Program</span>
                     )}

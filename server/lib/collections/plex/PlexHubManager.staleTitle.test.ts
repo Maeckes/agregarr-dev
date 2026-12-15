@@ -57,3 +57,18 @@ describe('refreshStaleHubTitle', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('refreshStaleHubTitle when Plex keeps the old title', () => {
+  it('throws after its retries so the row can be marked', async () => {
+    vi.useFakeTimers();
+    const { manager } = setup('Old title', 'Old title');
+    const result = manager
+      .refreshStaleHubTitle('3', '26632', 'New title')
+      .catch((e: Error) => e);
+    await vi.runAllTimersAsync();
+    const error = await result;
+    vi.useRealTimers();
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toContain('New title');
+  });
+});

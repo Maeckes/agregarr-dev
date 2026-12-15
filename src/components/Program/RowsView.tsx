@@ -206,11 +206,18 @@ const RowsView = ({
                       className="min-w-0 flex-1 text-left"
                     >
                       <div
-                        className={`truncate font-semibold ${
+                        className={`flex items-center gap-2 font-semibold ${
                           off ? 'text-gray-500 line-through' : 'text-white'
                         }`}
                       >
-                        {name}
+                        <span className="truncate">{name}</span>
+                        {c.problem && (
+                          <span
+                            title={c.problem}
+                            aria-label={c.problem}
+                            className="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                          />
+                        )}
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
                         {mine && <Badge>Custom lists only</Badge>}

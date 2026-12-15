@@ -38,6 +38,17 @@ export interface ProgramCollection {
   /** Only between these times ("23:00"–"05:00" runs past midnight) */
   hours?: { start: string; end: string } | null;
   timeline: Segment[];
+  /** Lists the row showed before, newest first */
+  history?: HistoryEntry[];
+  /** Failed sync or stale Plex title, null when all is well */
+  problem?: string | null;
+}
+
+export interface HistoryEntry {
+  url: string;
+  title: string;
+  /** ISO time it was drawn */
+  at: string;
 }
 
 export interface OwnList {
