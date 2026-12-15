@@ -72,6 +72,7 @@ interface MdblistPool {
 interface RandomListHistoryEntry {
   url: string;
   usedAt: string; // ISO timestamp
+  title?: string; // list title when it was drawn
 }
 
 interface LetterboxdPool {
@@ -108,6 +109,18 @@ export function ownListFits(url: string, sourceType: string): boolean {
     return url.includes('mdblist.com') || TMDB_LIST.test(url);
   }
   return url.includes('letterboxd.com');
+}
+
+interface ValidatedEntry {
+  ok: boolean; // enough library titles
+  at: number; // ms
+  title?: string; // page title, for the title filters of later draws
+}
+
+interface RowItemsEntry {
+  url?: string;
+  keys: string[]; // Plex rating keys the row shows
+  at: number; // ms
 }
 
 export class RandomListManager {
@@ -1050,9 +1063,19 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           ? { ...l, title }
           : l
       );
+      // The row's history shows titles, not links
+      const history = (
+        configs[entry.index] as { randomListHistory?: RandomListHistoryEntry[] }
+      ).randomListHistory?.map((h, i, all) =>
+        i === all.length - 1 &&
+        normalizeListUrl(h.url) === normalizeListUrl(url)
+          ? { ...h, title }
+          : h
+      );
       configs[entry.index] = {
         ...configs[entry.index],
         ...(ownLists ? { ownLists } : {}),
+        ...(history ? { randomListHistory: history } : {}),
         lastRandomTitle: title,
         lastRandomDrawnAt: new Date().toISOString(),
       } as (typeof configs)[number];
@@ -1124,6 +1147,240 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  /** How long a list check (enough library titles) stays valid */
+  private static readonly VALIDATED_TTL = 3 * 24 * 60 * 60 * 1000;
+  /** Fresh lists checked per row and theme by the nightly preparation */
+  private static readonly PREPARE_PER_ROW = 2;
+  private static readonly PREPARE_MAX_CHECKS = 6;
+
+  private static validatedPath(): string | null {
+    return this.configDir ? path.join(this.configDir, 'validated.json') : null;
+  }
+
+  private static readValidated(): Record<string, ValidatedEntry> {
+    const file = this.validatedPath();
+    if (!file || !fs.existsSync(file)) return {};
+    try {
+      const parsed = this.readJsonFile(file);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private static rememberValidated(
+    url: string,
+    ok: boolean,
+    title?: string
+  ): void {
+    const file = this.validatedPath();
+    if (!file) return;
+    try {
+      const now = Date.now();
+      const entries: Record<string, ValidatedEntry> = {};
+      // Drop old checks so the file stays small
+      for (const [key, entry] of Object.entries(this.readValidated())) {
+        if (now - entry.at < this.VALIDATED_TTL) entries[key] = entry;
+      }
+      entries[normalizeListUrl(url)] = { ok, at: now, title };
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(entries));
+      fs.renameSync(tmp, file);
+      this.jsonCache.delete(file);
+    } catch (error) {
+      logger.debug('Failed to remember list check', {
+        label: 'RandomListManager',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Nightly preparation: refresh theme pools that are due soon and check a
+   * few fresh Letterboxd lists per row for today's and tomorrow's theme, so
+   * daytime draws find a checked list without slow solver fetches.
+   */
+  public static async prepareRows(
+    libraryCache: LibraryItemsCache,
+    now: Date = new Date()
+  ): Promise<{ rows: number; checked: number; ready: number }> {
+    const { getSettings } = await import('@server/lib/settings');
+    const { resolveActiveTheme } = await import(
+      '@server/lib/collections/program/schedule'
+    );
+    const { getCollectionMediaType } = await import(
+      '@server/lib/collections/core/CollectionUtilities'
+    );
+    const configs = (getSettings().plex.collectionConfigs ?? []).filter(
+      (c) =>
+        c.subtype === 'random' &&
+        (c.type === 'letterboxd' || c.type === 'mdblist')
+    );
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    let checked = 0;
+    let ready = 0;
+    this.themeMaxAge = this.THEME_TTL - 36 * 60 * 60 * 1000;
+    try {
+      for (const config of configs) {
+        const sourceType = config.type as 'letterboxd' | 'mdblist';
+        const mediaType = getCollectionMediaType(config);
+        const themes = new Set(
+          [now, tomorrow].map(
+            (d) =>
+              resolveActiveTheme(config.program, config.randomTheme, d)
+                ?.theme ?? ''
+          )
+        );
+        for (const theme of themes) {
+          // Refreshes pools that are due within a day and a half
+          const urls = await this.applyRowLists(
+            config.id,
+            sourceType,
+            await this.getRandomUrls(sourceType, mediaType, theme || undefined),
+            theme || undefined
+          );
+          if (sourceType !== 'letterboxd' || mediaType !== 'movie') continue;
+          const usage = await this.getRandomListUsage(config.id, sourceType);
+          const { ranked, freshCount } = this.rankRandomCandidates(urls, usage);
+          const validated = this.readValidated();
+          let rowReady = ranked
+            .slice(0, freshCount)
+            .filter((u) => validated[normalizeListUrl(u)]?.ok).length;
+          let rowChecks = 0;
+          this.drawAllowsCountry = themeAllowsCountry(theme);
+          this.drawAllowsRanking = themeAllowsRanking(theme);
+          for (const url of ranked.slice(0, freshCount)) {
+            if (
+              rowReady >= this.PREPARE_PER_ROW ||
+              rowChecks >= this.PREPARE_MAX_CHECKS
+            ) {
+              break;
+            }
+            const known = validated[normalizeListUrl(url)];
+            if (known && Date.now() - known.at < this.VALIDATED_TTL) continue;
+            rowChecks++;
+            checked++;
+            if (
+              await this.validateUrlForMediaType(
+                url,
+                sourceType,
+                mediaType,
+                9999,
+                libraryCache
+              )
+            ) {
+              rowReady++;
+            }
+          }
+          ready += rowReady;
+        }
+      }
+    } finally {
+      this.themeMaxAge = this.THEME_TTL;
+      this.drawAllowsCountry = false;
+      this.drawAllowsRanking = false;
+    }
+    logger.info(
+      `Prepared random rows: ${checked} lists checked, ${ready} ready`,
+      { label: 'RandomListManager', rows: configs.length }
+    );
+    return { rows: configs.length, checked, ready };
+  }
+
+  /** Share of a row's titles another row may already show (near duplicate) */
+  public static readonly ROW_OVERLAP_LIMIT = 0.5;
+
+  private static rowItemsPath(): string | null {
+    return this.configDir ? path.join(this.configDir, 'row-items.json') : null;
+  }
+
+  private static readRowItems(): Record<string, RowItemsEntry> {
+    const file = this.rowItemsPath();
+    if (!file || !fs.existsSync(file)) return {};
+    try {
+      const parsed = this.readJsonFile(file);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** The list a row drew last */
+  public static async currentDrawUrl(
+    configId: string
+  ): Promise<string | undefined> {
+    const { getSettings } = await import('@server/lib/settings');
+    const configs = getSettings().plex.collectionConfigs || [];
+    const cfg = this.resolveConfigEntry(configs, configId)?.config as
+      | { lastRandomUrl?: string }
+      | undefined;
+    return cfg?.lastRandomUrl;
+  }
+
+  /** The list a row's remembered titles came from */
+  public static rememberedRowUrl(configId: string): string | undefined {
+    return this.readRowItems()[configId]?.url;
+  }
+
+  /** Remember which library titles a random row shows now */
+  public static rememberRowItems(
+    configId: string,
+    url: string | undefined,
+    ratingKeys: string[]
+  ): void {
+    const file = this.rowItemsPath();
+    if (!file) return;
+    try {
+      const rows = { ...this.readRowItems() };
+      rows[configId] = { url, keys: ratingKeys, at: Date.now() };
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(rows));
+      fs.renameSync(tmp, file);
+      this.jsonCache.delete(file);
+    } catch (error) {
+      logger.warn('Failed to remember row items', {
+        label: 'RandomListManager',
+        configId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Find another row that is on air and already shows most of these titles
+   * (e.g. two "Top 250" lists at once). Rows without remembered items and
+   * rows that are off air don't count.
+   */
+  public static async findOverlappingRow(
+    configId: string,
+    ratingKeys: string[]
+  ): Promise<{ configId: string; name: string; share: number } | null> {
+    if (ratingKeys.length === 0) return null;
+    const rows = this.readRowItems();
+    const { getSettings } = await import('@server/lib/settings');
+    const configs = getSettings().plex.collectionConfigs || [];
+    const mine = new Set(ratingKeys);
+    let best: { configId: string; name: string; share: number } | null = null;
+    const myIndex = this.resolveConfigEntry(configs, configId)?.index;
+    for (const [rowId, other] of Object.entries(rows)) {
+      if (rowId === configId) continue;
+      const entry = this.resolveConfigEntry(configs, rowId);
+      if (!entry || entry.index === myIndex) continue;
+      const cfg = entry.config as { name?: string; isActive?: boolean };
+      if (cfg.isActive === false) continue;
+      if (!Array.isArray(other?.keys) || other.keys.length === 0) continue;
+      let shared = 0;
+      for (const key of other.keys) if (mine.has(key)) shared++;
+      // Share of this row's titles; a handful in common is fine
+      if (shared < 5) continue;
+      const share = shared / mine.size;
+      if (share > (best?.share ?? 0)) {
+        best = { configId: rowId, name: cfg.name ?? rowId, share };
+      }
+    }
+    return best && best.share > this.ROW_OVERLAP_LIMIT ? best : null;
   }
 
   /**
@@ -1345,6 +1602,13 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const isFavorite = (u: string) =>
       !!usage.favorites?.has(normalizeListUrl(u));
     const freshOrder = shuffle(fresh);
+    // Lists checked overnight first: the draw needs no slow page fetch
+    const validated = this.readValidated();
+    const prepared = (u: string) => {
+      const v = validated[normalizeListUrl(u)];
+      return v?.ok && Date.now() - v.at < this.VALIDATED_TTL ? 1 : 0;
+    };
+    freshOrder.sort((a, b) => prepared(b) - prepared(a));
     if (favoritesFirst) {
       freshOrder.sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)));
     }
@@ -2891,6 +3155,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
   // Themed pools: Letterboxd tag pages (movies), MDBList search (both)
   private static readonly THEME_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
+  /** Pools older than this are fetched again (shorter while preparing) */
+  private static themeMaxAge = RandomListManager.THEME_TTL;
   private static readonly LETTERBOXD_TAG_PAGES = 3;
   // Diaries, yearly logs and rankings carry tags but are not themed picks
   private static readonly THEME_JUNK_SLUG =
@@ -3306,7 +3572,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       return this.intersectUrls(pools);
     }
     const cached = this.readThemeCache(sourceType)[tag];
-    if (cached && Date.now() - cached.at < this.THEME_TTL) return cached.urls;
+    if (cached && Date.now() - cached.at < this.themeMaxAge) return cached.urls;
 
     const key = `${sourceType}:${tag}`;
     let pending = this.themeGrowth.get(key);
@@ -3976,6 +4242,17 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
 
       // If library cache is provided, check that we have at least 4 items in Plex library
       if (libraryCache) {
+        // Checked within the last days (e.g. by the nightly preparation)
+        const known = this.readValidated()[normalizeListUrl(url)];
+        if (known && Date.now() - known.at < this.VALIDATED_TTL) {
+          if (!known.ok) return false;
+          return (
+            !known.title ||
+            this.drawFavorites.has(normalizeListUrl(url)) ||
+            (isAllowedListTitle(known.title, this.drawAllowsCountry) &&
+              !isChartListTitle(known.title, this.drawAllowsRanking))
+          );
+        }
         const { getSettings } = await import('@server/lib/settings');
         const usePlainHttpValidation =
           getSettings().main.letterboxdUsePlainHttp ?? true;
@@ -4081,11 +4358,13 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           ).length;
 
           if (plexMatchCount >= 4) {
+            this.rememberValidated(url, true, pageTitle);
             return true;
           }
         }
 
         // Need at least 4 matches in Plex library for custom lists
+        this.rememberValidated(url, false, pageTitle);
         return false;
       }
 

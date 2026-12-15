@@ -761,7 +761,7 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
     processedCollectionKeys?: Set<string>,
     libraryCache?: LibraryItemsCache,
     options?: CollectionSyncOptions
-  ) {
+  ): Promise<{ created: number; updated: number }> {
     logger.debug('Starting Letterboxd processConfiguration', {
       label: 'Letterboxd Collections Debug',
       configName: config.name,
@@ -791,6 +791,22 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         mappedResult,
         config
       );
+
+      if (await this.redrawIfNearDuplicate(items, config)) {
+        this.overlapRedraws++;
+        try {
+          return await this.processConfiguration(
+            config,
+            plexClient,
+            allCollections,
+            processedCollectionKeys,
+            libraryCache,
+            options
+          );
+        } finally {
+          this.overlapRedraws--;
+        }
+      }
 
       logger.debug('Source data mapped to items', {
         label: 'Letterboxd Collections Debug',

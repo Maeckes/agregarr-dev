@@ -109,6 +109,22 @@ export class MDBListCollectionSync extends BaseCollectionSync<'mdblist'> {
       const { items, missingItems, mappingStats, filteringStats } =
         await this.applyFilteringToMappedItems(mappedResult, config);
 
+      if (await this.redrawIfNearDuplicate(items, config)) {
+        this.overlapRedraws++;
+        try {
+          return await this.processConfiguration(
+            config,
+            plexClient,
+            allCollections,
+            processedCollectionKeys,
+            libraryCache,
+            options
+          );
+        } finally {
+          this.overlapRedraws--;
+        }
+      }
+
       // Tag existing items in Radarr/Sonarr (if enabled)
       await this.tagExistingItemsInArr(items, config);
 

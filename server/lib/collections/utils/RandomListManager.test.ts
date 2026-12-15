@@ -639,3 +639,116 @@ describe('custom and starred lists', () => {
     expect(firsts.size).toBeGreaterThan(1);
   });
 });
+
+describe('near-duplicate rows', () => {
+  const internals = RandomListManager as unknown as { configDir: string };
+  const originalConfigDir = internals.configDir;
+  let dir: string;
+  const keys = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => String(from + i));
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'random-lists-'));
+    internals.configDir = dir;
+    state.settings = {
+      plex: {
+        collectionConfigs: [
+          { id: 'top', name: 'Best of', isActive: true },
+          { id: 'off', name: 'Off today', isActive: false },
+          { id: 'me', name: 'Moods', isActive: true },
+        ],
+      },
+    };
+  });
+  afterEach(() => {
+    internals.configDir = originalConfigDir;
+    state.settings = undefined;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('finds a row that already shows most of the titles', async () => {
+    RandomListManager.rememberRowItems('top', 'https://x/top', keys(0, 100));
+    const hit = await RandomListManager.findOverlappingRow('me', keys(20, 60));
+    expect(hit?.configId).toBe('top');
+    expect(hit?.share).toBe(1);
+  });
+
+  it('allows a few shared titles', async () => {
+    RandomListManager.rememberRowItems('top', 'https://x/top', keys(0, 100));
+    await expect(
+      RandomListManager.findOverlappingRow('me', keys(90, 140))
+    ).resolves.toBeNull();
+  });
+
+  it('ignores rows that are off and the row itself', async () => {
+    RandomListManager.rememberRowItems('off', 'https://x/off', keys(0, 50));
+    RandomListManager.rememberRowItems('me-2', 'https://x/me', keys(0, 50));
+    await expect(
+      RandomListManager.findOverlappingRow('me', keys(0, 50))
+    ).resolves.toBeNull();
+  });
+
+  it('remembers which list the titles came from', () => {
+    RandomListManager.rememberRowItems('me', 'https://x/a', keys(0, 5));
+    expect(RandomListManager.rememberedRowUrl('me')).toBe('https://x/a');
+  });
+});
+
+describe('lists checked in advance', () => {
+  const internals = RandomListManager as unknown as {
+    configDir: string;
+    rememberValidated(url: string, ok: boolean, title?: string): void;
+    rankRandomCandidates(
+      urls: string[],
+      usage: unknown
+    ): { ranked: string[]; freshCount: number };
+  };
+  const originalConfigDir = internals.configDir;
+  let dir: string;
+  const urls = Array.from(
+    { length: 20 },
+    (_, i) => `https://letterboxd.com/u/list/p${i}/`
+  );
+  const usage = {
+    inUse: new Set<string>(),
+    coolingDown: new Set<string>(),
+    lastUsed: new Map<string, number>(),
+  };
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'random-lists-'));
+    internals.configDir = dir;
+  });
+  afterEach(() => {
+    internals.configDir = originalConfigDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('go first among fresh lists', () => {
+    internals.rememberValidated(urls[13], true, 'Rainy day films');
+    internals.rememberValidated(urls[4], false, 'Thin list');
+    for (let i = 0; i < 10; i++) {
+      const { ranked } = internals.rankRandomCandidates(urls, usage);
+      expect(ranked[0]).toBe(urls[13]);
+    }
+  });
+
+  it('skip the page fetch when the check is recent', async () => {
+    internals.rememberValidated(urls[2], true, 'Rainy day films');
+    internals.rememberValidated(urls[3], false, 'Thin list');
+    fetchPage.mockClear();
+    const validate = (
+      RandomListManager as unknown as {
+        validateLetterboxdUrl(
+          url: string,
+          media: 'movie' | 'tv',
+          max: number,
+          cache: object
+        ): Promise<boolean>;
+      }
+    ).validateLetterboxdUrl.bind(RandomListManager);
+    await expect(validate(urls[2], 'movie', 50, {})).resolves.toBe(true);
+    await expect(validate(urls[3], 'movie', 50, {})).resolves.toBe(false);
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+});

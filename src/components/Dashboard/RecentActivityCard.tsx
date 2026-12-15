@@ -23,6 +23,7 @@ const JOB_LABELS: Record<string, string> = {
   'health-checks': 'Health Checks',
   'plex-refresh-token': 'Token Refresh',
   'plex-randomize-home-order': 'Randomize Home',
+  'random-lists-prepare': 'Prepare Random Rows',
   'watchlist-sync': 'Watchlist Sync',
 };
 

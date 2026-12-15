@@ -324,6 +324,46 @@ export const startJobs = (): void => {
     cancelFn: () => randomizeHomeOrder.cancel(),
   });
 
+  let preparingRows = false;
+  scheduledJobs.push({
+    id: 'random-lists-prepare',
+    name: 'Prepare Random Rows',
+    type: 'process',
+    interval: 'hours',
+    cronSchedule: jobs['random-lists-prepare'].schedule,
+    job: schedule.scheduleJob(
+      jobs['random-lists-prepare'].schedule,
+      recordRun('random-lists-prepare', async () => {
+        if (preparingRows) return 'skipped' as const;
+        preparingRows = true;
+        try {
+          const { getAdminUser } = await import(
+            '@server/lib/collections/core/CollectionUtilities'
+          );
+          const admin = await getAdminUser();
+          if (!admin?.plexToken) return 'skipped' as const;
+          const { default: PlexAPI } = await import('@server/api/plexapi');
+          const plexClient = new PlexAPI({
+            plexToken: admin.plexToken,
+            plexSettings: getSettings().plex,
+          });
+          const { libraryCacheService } = await import(
+            '@server/lib/collections/services/LibraryCacheService'
+          );
+          const { RandomListManager } = await import(
+            '@server/lib/collections/utils/RandomListManager'
+          );
+          await RandomListManager.prepareRows(
+            await libraryCacheService.getCache(plexClient)
+          );
+        } finally {
+          preparingRows = false;
+        }
+      })
+    ),
+    running: () => preparingRows,
+  });
+
   scheduledJobs.push({
     id: 'overlay-application',
     name: 'Overlay Application',

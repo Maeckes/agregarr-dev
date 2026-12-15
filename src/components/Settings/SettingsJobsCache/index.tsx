@@ -64,6 +64,7 @@ const messages: { [messageName: string]: MessageDescriptor } = defineMessages({
   'plex-collections-sync': 'Plex Collections Sync',
   'plex-collections-quick-sync': 'Collections Quick Sync',
   'plex-randomize-home-order': 'Randomize Home Order',
+  'random-lists-prepare': 'Prepare Random Rows',
   'overlay-application': 'Poster Overlay Application',
   'overlay-quick-sync': 'Overlay Quick Sync',
   'watchlist-sync': 'Plex Watchlist Sync',
@@ -76,6 +77,8 @@ const messages: { [messageName: string]: MessageDescriptor } = defineMessages({
     'Adds newly downloaded items to collections they were missing from, and removes their placeholders.',
   'plex-randomize-home-orderDescription':
     'Shuffles the home screen order of collections and hubs set to randomize. A full collections sync also does this at the end of each run.',
+  'random-lists-prepareDescription':
+    'Refreshes theme pools and checks a few lists for random rows overnight, so daytime draws are fast.',
   'overlay-applicationDescription':
     'Full pass: re-checks every item in overlay-enabled libraries, skipping unchanged ones.',
   'overlay-quick-syncDescription':

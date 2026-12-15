@@ -124,7 +124,11 @@ export interface CollectionConfig {
   readonly lastRandomTitle?: string; // Random lists: title of the list shown now
   readonly lastRandomDrawnAt?: string; // Random lists: when the list shown now was picked
   readonly lastProgramThemeKey?: string; // Program: theme the row last drew for
-  readonly randomListHistory?: readonly { url: string; usedAt: string }[]; // Random lists: picks with ISO timestamps (managed by server)
+  readonly randomListHistory?: readonly {
+    url: string;
+    usedAt: string;
+    title?: string;
+  }[]; // Random lists: picks with ISO timestamps (managed by server)
   readonly visibilityConfig: {
     usersHome: boolean;
     serverOwnerHome: boolean;
@@ -819,6 +823,7 @@ export type JobId =
   | 'plex-collections-sync'
   | 'plex-collections-quick-sync'
   | 'plex-randomize-home-order'
+  | 'random-lists-prepare'
   | 'overlay-application'
   | 'overlay-quick-sync'
   | 'watchlist-sync'
@@ -1011,6 +1016,9 @@ class Settings {
         },
         'plex-randomize-home-order': {
           schedule: '0 0 6 * * *',
+        },
+        'random-lists-prepare': {
+          schedule: '0 30 3 * * *', // Nightly, before the morning draws
         },
         'overlay-application': {
           schedule: '0 0 3 * * *', // Every 24 hours at 3am

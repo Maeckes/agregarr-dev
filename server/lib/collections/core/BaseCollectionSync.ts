@@ -913,6 +913,78 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
       : items;
   }
 
+  /**
+   * Remember a Home row whose title Plex kept after a rename (the Program
+   * page marks it); cleared once the title is right
+   */
+  protected recordStaleHubTitle(configId: string, title?: string): void {
+    try {
+      const settings = getSettings();
+      const config = settings.plex.collectionConfigs?.find(
+        (c) => c.id === configId
+      ) as { hubTitleStale?: string } | undefined;
+      if (!config || config.hubTitleStale === title) return;
+      if (title) config.hubTitleStale = title;
+      else delete config.hubTitleStale;
+      settings.save();
+    } catch {
+      // Only a hint for the Program page
+    }
+  }
+
+  /** Redraws of the current random row because another row shows the same titles */
+  protected overlapRedraws = 0;
+  protected static readonly MAX_OVERLAP_REDRAWS = 2;
+
+  /**
+   * A random row whose new list is mostly titles another row already shows
+   * (two "Top 250" lists at once) takes the draw back and draws again, at most
+   * twice. An accepted draw is remembered for the other rows' checks.
+   * Returns true when the caller should draw again.
+   */
+  protected async redrawIfNearDuplicate(
+    items: CollectionItem[],
+    config: CollectionConfig
+  ): Promise<boolean> {
+    if (config.subtype !== 'random') return false;
+    const { RandomListManager } = await import(
+      '@server/lib/collections/utils/RandomListManager'
+    );
+    const keys = this.capToMaxItems(items, config)
+      .map((i) => i.ratingKey)
+      .filter((k): k is string => !!k);
+    const drawnUrl = await RandomListManager.currentDrawUrl(config.id);
+    // Only a new draw is checked: a row keeping its list stays as it is
+    const kept =
+      !!drawnUrl && RandomListManager.rememberedRowUrl(config.id) === drawnUrl;
+    const overlap =
+      config.ownListsInOrder || kept
+        ? null
+        : await RandomListManager.findOverlappingRow(config.id, keys);
+    if (
+      overlap &&
+      drawnUrl &&
+      this.overlapRedraws < BaseCollectionSync.MAX_OVERLAP_REDRAWS
+    ) {
+      logger.info(
+        `Random list shares ${Math.round(
+          overlap.share * 100
+        )}% of its titles with "${overlap.name}", drawing another`,
+        {
+          label: `${this.source} Collections`,
+          configName: config.name,
+          url: drawnUrl,
+          otherConfigId: overlap.configId,
+        }
+      );
+      await RandomListManager.forgetDraw(config.id, drawnUrl);
+      RandomListManager.requestDraw(config.id);
+      return true;
+    }
+    RandomListManager.rememberRowItems(config.id, drawnUrl, keys);
+    return false;
+  }
+
   private inSourceOrder(config: CollectionConfig): boolean {
     return !config.sortOrder || config.sortOrder === 'default';
   }
@@ -2437,6 +2509,7 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
 
       // Plex keeps a promoted hub's old title after a rename
       if (libraryKey) {
+        let staleTitle: string | undefined;
         try {
           await plexClient.refreshStaleHubTitle(
             libraryKey,
@@ -2444,6 +2517,7 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
             collectionName
           );
         } catch (hubError) {
+          staleTitle = collectionName;
           logger.warn(
             `Could not refresh the Home row title of ${collectionName}`,
             {
@@ -2451,6 +2525,9 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
               error: extractErrorMessage(hubError),
             }
           );
+        }
+        if (options.config?.id) {
+          this.recordStaleHubTitle(options.config.id, staleTitle);
         }
       }
     }
