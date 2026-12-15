@@ -15,7 +15,9 @@ import {
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   PencilIcon,
+  StarIcon,
 } from '@heroicons/react/24/outline';
+import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 import {
   localDay,
   rotationPeriod,
@@ -111,6 +113,34 @@ const RowsView = ({
       });
       onChanged();
       refresh(c);
+    } catch (e) {
+      const message = axios.isAxiosError(e)
+        ? (e.response?.data as { message?: string })?.message ?? e.message
+        : String(e);
+      addToast(message, { appearance: 'error', autoDismiss: true });
+    }
+  };
+
+  const norm = (url: string) => url.replace(/\/+$/, '').toLowerCase();
+  const isCustom = (c: ProgramCollection, url: string) =>
+    !!c.ownLists?.some((l) => norm(l.url) === norm(url));
+
+  /** Keep the list the row shows now as one of its custom lists */
+  const starCurrent = async (c: ProgramCollection) => {
+    const current = c.current;
+    if (!current || isCustom(c, current.url)) return;
+    try {
+      await axios.put(`/api/v1/program/${c.id}`, {
+        ownLists: [
+          ...(c.ownLists ?? []),
+          { url: current.url, title: current.title, tags: [] },
+        ],
+      });
+      addToast('Added to custom lists.', {
+        appearance: 'success',
+        autoDismiss: true,
+      });
+      onChanged();
     } catch (e) {
       const message = axios.isAxiosError(e)
         ? (e.response?.data as { message?: string })?.message ?? e.message
@@ -314,6 +344,29 @@ const RowsView = ({
                         )}
                       </div>
                     </button>
+                    {c.current?.url && (
+                      <button
+                        type="button"
+                        title={
+                          isCustom(c, c.current.url)
+                            ? 'Custom list'
+                            : 'Add the current list to custom lists'
+                        }
+                        disabled={isCustom(c, c.current.url)}
+                        onClick={() => starCurrent(c)}
+                        className={`rounded p-2 hover:bg-stone-700 ${
+                          isCustom(c, c.current.url)
+                            ? 'text-orange-400'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {isCustom(c, c.current.url) ? (
+                          <StarSolidIcon className="h-4 w-4" />
+                        ) : (
+                          <StarIcon className="h-4 w-4" />
+                        )}
+                      </button>
+                    )}
                     {c.current?.url && (
                       <a
                         href={c.current.url}
