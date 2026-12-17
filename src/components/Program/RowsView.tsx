@@ -361,12 +361,23 @@ const RowsView = ({
                           </span>
                         ) : (
                           <>
-                            Now:{' '}
-                            <span className="text-gray-200">
-                              {c.eventOnly && !today?.theme
-                                ? 'off air'
-                                : c.current?.title || '–'}
-                            </span>
+                            {!today && !c.eventOnly && c.current?.title ? (
+                              <>
+                                Off today · Last:{' '}
+                                <span className="text-gray-300">
+                                  {c.current.title}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                Now:{' '}
+                                <span className="text-gray-200">
+                                  {c.eventOnly && !today?.theme
+                                    ? 'off air'
+                                    : c.current?.title || '–'}
+                                </span>
+                              </>
+                            )}
                           </>
                         )}
                         {c.title && (

@@ -1156,13 +1156,17 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           break;
         }
       }
+      // The row shows the list before again: its title goes back with it
+      const rolledBack =
+        !!cfg.lastRandomUrl && normalizeListUrl(cfg.lastRandomUrl) === key;
+      const previous = history[history.length - 1];
       configs[entry.index] = {
         ...configs[entry.index],
         randomListHistory: history,
-        lastRandomUrl:
-          cfg.lastRandomUrl && normalizeListUrl(cfg.lastRandomUrl) === key
-            ? history[history.length - 1]?.url
-            : cfg.lastRandomUrl,
+        lastRandomUrl: rolledBack ? previous?.url : cfg.lastRandomUrl,
+        ...(rolledBack && {
+          lastRandomTitle: previous?.title ?? previous?.url,
+        }),
       } as (typeof configs)[number];
       settings.plex.collectionConfigs = configs;
       settings.save();
