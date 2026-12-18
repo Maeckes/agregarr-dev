@@ -7,7 +7,10 @@ import NewRowModal from '@app/components/Program/NewRowModal';
 import OrderView from '@app/components/Program/OrderView';
 import RowsView from '@app/components/Program/RowsView';
 import TagsView from '@app/components/Program/TagsView';
-import type { ProgramResponse } from '@app/components/Program/types';
+import {
+  segmentOn,
+  type ProgramResponse,
+} from '@app/components/Program/types';
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
@@ -216,7 +219,8 @@ const ProgramPage = () => {
               openId={openRow}
               onOpen={setOpenRow}
               onChanged={() => mutate()}
-              only={(c) => !c.eventOnly}
+              // Events on air today belong to the current lineup too
+              only={(c) => !c.eventOnly || !!segmentOn(c, data.from)?.theme}
             />
           )}
 
