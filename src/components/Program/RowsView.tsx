@@ -369,6 +369,11 @@ const RowsView = ({
                               (c.hours
                                 ? ` · ${c.hours.start}–${c.hours.end}`
                                 : '')}
+                          {c.newListEvery === 'day' || c.newListEvery === 'week'
+                            ? ` · New list ${
+                                c.newListEvery === 'day' ? 'daily' : 'weekly'
+                              }`
+                            : ''}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs text-gray-400">
