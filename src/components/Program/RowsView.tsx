@@ -372,7 +372,12 @@ const RowsView = ({
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs text-gray-400">
-                        {refreshing === c.id || c.drawing ? (
+                        {c.next ? (
+                          <span className="text-orange-400">
+                            Up next: {c.next.title || c.next.url}
+                            {c.syncing ? ' · syncing…' : ' · waiting for sync…'}
+                          </span>
+                        ) : refreshing === c.id || c.drawing ? (
                           <span className="text-orange-400">
                             Drawing
                             {c.drawing && c.current?.title

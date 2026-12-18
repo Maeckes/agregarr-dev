@@ -203,7 +203,9 @@ const strippedFields = [
   'lastRandomTitle',
   'lastProgramThemeKey',
   'lastRandomDrawnAt',
+  'lastRandomPickedAt',
   'nextRandomUrl',
+  'nextRandomTitle',
 ] as const satisfies readonly (keyof CollectionConfig)[];
 
 type PortableField = (typeof portableFields)[number];

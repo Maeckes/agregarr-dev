@@ -520,11 +520,16 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       const settings = getSettings();
       const configs = settings.plex.collectionConfigs || [];
       const entry = this.resolveConfigEntry(configs, configId);
-      const url = (entry?.config as { nextRandomUrl?: string } | undefined)
-        ?.nextRandomUrl;
+      const picked = entry?.config as
+        | { nextRandomUrl?: string; nextRandomTitle?: string }
+        | undefined;
+      const url = picked?.nextRandomUrl;
       if (!entry || !url) return null;
       const rest = { ...configs[entry.index] } as Record<string, unknown>;
       delete rest.nextRandomUrl;
+      delete rest.nextRandomTitle;
+      // Other syncs (a full sync right after) keep it, see heldPick
+      rest.lastRandomPickedAt = new Date().toISOString();
       configs[entry.index] = rest as unknown as (typeof configs)[number];
       settings.plex.collectionConfigs = configs;
       settings.save();
@@ -533,9 +538,16 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       )?.find((l) => normalizeListUrl(l.url) === normalizeListUrl(url));
       const title =
         own?.title?.trim() ||
+        picked?.nextRandomTitle?.trim() ||
         (await this.listTitle(url).catch(() => null)) ||
         (await this.extractTitleFromUrl(url, sourceType));
       this.syncRunSelectedUrls.add(url);
+      // The sync that brought the pick asked for a draw: that was this one
+      for (const id of Array.from(this.drawRequests.keys())) {
+        if (configId === id || configId.startsWith(`${id}-`)) {
+          this.drawRequests.delete(id);
+        }
+      }
       this.pickedDraws.set(`${configId}|${normalizeListUrl(url)}`, Date.now());
       await this.persistLastRandomUrl(configId, url);
       await this.persistLastRandomTitle(configId, title, url);
@@ -604,6 +616,59 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** A manual sync ("draw now") draws a new list even on a day off */
   public static requestDraw(configId: string): void {
     this.drawRequests.set(configId, Date.now());
+  }
+
+  /** How long a list picked by hand stays against other draws */
+  private static readonly PICK_HOLD_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * A list picked by hand stays for a day: a full sync or the row's next
+   * scheduled sync keeps it. Only "draw now" on the row draws again.
+   */
+  private static async heldPick(
+    configId?: string
+  ): Promise<{ url: string; title: string } | null> {
+    if (!configId || this.drawRequested(configId)) return null;
+    try {
+      const { getSettings } = await import('@server/lib/settings');
+      const configs = getSettings().plex.collectionConfigs || [];
+      const cfg = this.resolveConfigEntry(configs, configId)?.config as
+        | {
+            lastRandomUrl?: string;
+            lastRandomTitle?: string;
+            lastRandomPickedAt?: string;
+          }
+        | undefined;
+      const at = Date.parse(cfg?.lastRandomPickedAt ?? '');
+      if (!cfg?.lastRandomUrl || !(Date.now() - at < this.PICK_HOLD_MS)) {
+        return null;
+      }
+      logger.info('Keeping the list picked by hand', {
+        label: 'RandomListManager',
+        configId,
+        url: cfg.lastRandomUrl,
+      });
+      this.syncRunSelectedUrls.add(cfg.lastRandomUrl);
+      this.pickedDraws.set(
+        `${configId}|${normalizeListUrl(cfg.lastRandomUrl)}`,
+        Date.now()
+      );
+      return {
+        url: cfg.lastRandomUrl,
+        title: cfg.lastRandomTitle || cfg.lastRandomUrl,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** A manual sync of the row asked for a new list (within 30 minutes) */
+  private static drawRequested(configId: string): boolean {
+    return Array.from(this.drawRequests.entries()).some(
+      ([id, at]) =>
+        Date.now() - at < 30 * 60 * 1000 &&
+        (configId === id || configId.startsWith(`${id}-`))
+    );
   }
 
   /**
@@ -683,6 +748,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   ): Promise<{ url: string; title: string } | null> {
     const picked = await this.takePickedList(sourceType, configId);
     if (picked) return picked;
+    const held = await this.heldPick(configId);
+    if (held) return held;
     const next = await this.nextInOrder(sourceType, configId);
     if (next) return next;
     const kept = await this.keptDraw(configId);

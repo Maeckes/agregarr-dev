@@ -367,7 +367,7 @@ interface ListsPanelProps {
   /** The row's own lists, shown first in the same list */
   own?: OwnList[];
   onOwnChange?: (own: OwnList[]) => void;
-  onShowNow?: (url: string) => void;
+  onShowNow?: (url: string, title?: string) => void;
   /** Older per-row blocks */
   rowBlocked?: string[];
   onAllowRow?: (url: string) => void;
@@ -621,7 +621,7 @@ const ListsPanel = ({
                   onOwnChange?.(updated);
                 }}
                 onBlock={() => onOwnChange?.(own.filter((_, j) => j !== i))}
-                onShowNow={onShowNow && (() => onShowNow(l.url))}
+                onShowNow={onShowNow && (() => onShowNow(l.url, l.title))}
               />
             ))}
             {showFound && !found && (
@@ -638,7 +638,7 @@ const ListsPanel = ({
                 list={l}
                 onRetag={(next) => retag(l, next)}
                 onBlock={() => block(l)}
-                onShowNow={onShowNow && (() => onShowNow(l.url))}
+                onShowNow={onShowNow && (() => onShowNow(l.url, l.title))}
               />
             ))}
           </div>

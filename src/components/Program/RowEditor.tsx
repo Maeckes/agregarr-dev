@@ -82,30 +82,70 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   };
 
   /** Put one list in the row now; the next regular change draws again */
-  const showNow = async (url: string) => {
+  const showNow = async (url: string, listTitle?: string) => {
+    const name = listTitle?.trim() || 'this list';
     try {
-      await axios.put(`/api/v1/program/${collection.id}`, { showNow: url });
-      // A sync already running drew before the pick: start one once it ends
-      const startSync = (tries: number) => {
-        axios.post(`/api/v1/collections/${collection.id}/sync`).catch((e) => {
-          if (
-            tries > 0 &&
-            axios.isAxiosError(e) &&
-            e.response?.status === 409
-          ) {
-            setTimeout(() => startSync(tries - 1), 20000);
-          }
-        });
-      };
-      startSync(45);
-      addToast('Showing this list. Plex updates in a few minutes.', {
-        appearance: 'success',
-        autoDismiss: true,
+      await axios.put(`/api/v1/program/${collection.id}`, {
+        showNow: url,
+        ...(listTitle?.trim() && { showNowTitle: listTitle.trim() }),
       });
-      onSaved();
     } catch (e) {
       addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+      return;
     }
+    addToast(`Up next: ${name}. Syncing the row…`, {
+      appearance: 'info',
+      autoDismiss: true,
+    });
+    onSaved();
+    // Sync the row while the pick waits; a sync already running (or a full
+    // sync) may take it instead. Then report what reached Plex.
+    let posted = false;
+    for (let i = 0; i < 60; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 15000));
+      let data: ProgramCollection;
+      try {
+        data = (
+          await axios.get<ProgramCollection>(`/api/v1/program/${collection.id}`)
+        ).data;
+      } catch {
+        continue;
+      }
+      if (i > 0) onSaved();
+      if (data.next?.url === url && !data.syncing && !posted) {
+        try {
+          await axios.post(`/api/v1/collections/${collection.id}/sync`);
+          posted = true;
+        } catch (e) {
+          if (!(axios.isAxiosError(e) && e.response?.status === 409)) {
+            addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+            return;
+          }
+        }
+        continue;
+      }
+      if (data.next || data.syncing || data.drawing) continue;
+      if (data.current?.url === url) {
+        addToast(`Now in Plex: ${data.current.title || name}`, {
+          appearance: 'success',
+          autoDismiss: true,
+        });
+      } else if (data.problem) {
+        addToast(data.problem, { appearance: 'error' });
+      } else {
+        addToast(
+          `Plex got "${
+            data.current?.title || 'another list'
+          }" instead of ${name}.`,
+          { appearance: 'error' }
+        );
+      }
+      return;
+    }
+    addToast(`${name} is still waiting for the row to sync.`, {
+      appearance: 'warning',
+      autoDismiss: true,
+    });
   };
 
   const remove = async () => {

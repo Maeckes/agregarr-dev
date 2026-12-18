@@ -15,6 +15,7 @@ import {
   themeTags,
 } from '@server/lib/collections/program/schedule';
 import { programThemeKey } from '@server/lib/collections/program/themeWatcher';
+import { IndividualCollectionScheduler } from '@server/lib/collections/services/IndividualCollectionScheduler';
 import { TimeRestrictionUtils } from '@server/lib/collections/utils/TimeRestrictionUtils';
 import { getSettings } from '@server/lib/settings';
 import { Router } from 'express';
@@ -57,6 +58,7 @@ interface ConfigLike {
   favoriteShare?: number;
   likedLists?: OwnList[];
   nextRandomUrl?: string;
+  nextRandomTitle?: string;
   customSyncSchedule?: {
     enabled?: boolean;
     scheduleType?: string;
@@ -304,6 +306,11 @@ function summary(c: ConfigLike) {
     current: c.lastRandomUrl
       ? { url: c.lastRandomUrl, title: c.lastRandomTitle ?? '' }
       : null,
+    // Picked by hand ("Show now"), waiting for the row's next sync
+    next: c.nextRandomUrl
+      ? { url: c.nextRandomUrl, title: c.nextRandomTitle ?? '' }
+      : null,
+    syncing: IndividualCollectionScheduler.isCollectionSyncing(c.id),
     // Picked but not in Plex yet
     drawing:
       !!c.lastRandomDrawnAt &&
@@ -535,6 +542,9 @@ function applyUpdate(
       );
     }
     updated.nextRandomUrl = url;
+    const title = String(body.showNowTitle ?? '').trim();
+    if (title) updated.nextRandomTitle = title;
+    else delete updated.nextRandomTitle;
   }
   // 👍 "again": the list comes back under the theme it plays for now
   if (body.like !== undefined || body.unlike !== undefined) {

@@ -25,6 +25,10 @@ export interface ProgramCollection {
   current?: { url: string; title: string } | null;
   /** A new list was picked and is on its way to Plex */
   drawing?: boolean;
+  /** List picked by hand ("Show now"), waiting for the row's next sync */
+  next?: { url: string; title: string } | null;
+  /** The row is syncing right now */
+  syncing?: boolean;
   ownLists?: OwnList[];
   ownListsOnly?: boolean;
   ownListsInOrder?: boolean;
