@@ -41,6 +41,14 @@ interface RowsViewProps {
   only?: (c: ProgramCollection) => boolean;
 }
 
+/** How often a row draws a new list */
+const RHYTHM: Record<string, string> = {
+  sync: 'Every sync',
+  day: 'Daily',
+  week: 'Weekly',
+  custom: 'Custom',
+};
+
 const Badge = ({ children }: { children: React.ReactNode }) => (
   <span className="rounded bg-stone-700 px-1.5 py-0.5 text-xs text-gray-300">
     {children}
@@ -363,17 +371,17 @@ const RowsView = ({
                         </span>
                         <span>
                           ·{' '}
-                          {c.eventOnly
-                            ? eventRange(c)
-                            : daysLabel(c.weekdays) +
-                              (c.hours
-                                ? ` · ${c.hours.start}–${c.hours.end}`
-                                : '')}
-                          {c.newListEvery === 'day' || c.newListEvery === 'week'
-                            ? ` · New list ${
-                                c.newListEvery === 'day' ? 'daily' : 'weekly'
-                              }`
-                            : ''}
+                          {[
+                            c.eventOnly
+                              ? eventRange(c)
+                              : daysLabel(c.weekdays) === 'Every day'
+                              ? ''
+                              : daysLabel(c.weekdays),
+                            c.hours ? `${c.hours.start}–${c.hours.end}` : '',
+                            RHYTHM[c.newListEvery ?? 'sync'],
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs text-gray-400">
