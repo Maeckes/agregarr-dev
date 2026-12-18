@@ -1021,6 +1021,22 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   }
 
   /**
+   * The found lists a draw may use. A row that plays only its custom lists
+   * (Only, or no tags) skips the pool, which can take minutes to refresh.
+   */
+  private static async getPoolUrls(
+    configId: string | undefined,
+    sourceType: RandomListSource,
+    mediaType: 'movie' | 'tv' | undefined,
+    theme?: string
+  ): Promise<string[]> {
+    const { own, ownOnly } = await this.getRowLists(configId);
+    const mine = own.filter((l) => ownListFits(l.url, sourceType));
+    if (mine.length > 0 && (ownOnly || !theme?.trim())) return [];
+    return this.getRandomUrls(sourceType, mediaType, theme);
+  }
+
+  /**
    * Mix the row's own lists into the candidates (only those whose tags fit
    * today's theme, when they have tags) and drop the lists it blocked.
    */
@@ -1270,7 +1286,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           const urls = await this.applyRowLists(
             config.id,
             sourceType,
-            await this.getRandomUrls(sourceType, mediaType, theme || undefined),
+            await this.getPoolUrls(
+              config.id,
+              sourceType,
+              mediaType,
+              theme || undefined
+            ),
             theme || undefined
           );
           if (sourceType !== 'letterboxd' || mediaType !== 'movie') continue;
@@ -1680,7 +1701,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const urls = await this.applyRowLists(
       configId,
       sourceType,
-      await this.getRandomUrls(sourceType, targetMediaType, theme),
+      await this.getPoolUrls(configId, sourceType, targetMediaType, theme),
       theme
     );
     const userConfig = this.readConfig(sourceType);
