@@ -15,6 +15,7 @@ import {
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   HandThumbUpIcon,
+  NoSymbolIcon,
   PencilIcon,
   StarIcon,
 } from '@heroicons/react/24/outline';
@@ -181,6 +182,26 @@ const RowsView = ({
         : String(e);
       addToast(message, { appearance: 'error', autoDismiss: true });
     }
+  };
+
+  /** Block the list the row shows now everywhere and draw the next one */
+  const blockCurrent = async (c: ProgramCollection) => {
+    const current = c.current;
+    if (!current) return;
+    try {
+      await axios.put('/api/v1/program/lists', {
+        url: current.url,
+        title: current.title,
+        blocked: true,
+      });
+    } catch (e) {
+      const message = axios.isAxiosError(e)
+        ? (e.response?.data as { message?: string })?.message ?? e.message
+        : String(e);
+      addToast(message, { appearance: 'error', autoDismiss: true });
+      return;
+    }
+    refresh(c);
   };
 
   const refresh = async (c: ProgramCollection) => {
@@ -444,6 +465,17 @@ const RowsView = ({
                       >
                         <ArrowTopRightOnSquareIcon className="h-4 w-4" />
                       </a>
+                    )}
+                    {c.current?.url && !isCustom(c, c.current.url) && (
+                      <button
+                        type="button"
+                        title="Block this list and draw the next one"
+                        disabled={refreshing === c.id}
+                        onClick={() => blockCurrent(c)}
+                        className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white disabled:opacity-40"
+                      >
+                        <NoSymbolIcon className="h-4 w-4" />
+                      </button>
                     )}
                     <button
                       type="button"
