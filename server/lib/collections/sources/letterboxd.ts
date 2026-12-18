@@ -28,7 +28,10 @@ import tmdbResolutionCacheService, {
   TmdbResolutionCacheService,
   type ResolutionToStore,
 } from '@server/lib/collections/services/TmdbResolutionCacheService';
-import { RandomListManager } from '@server/lib/collections/utils/RandomListManager';
+import {
+  normalizeListUrl,
+  RandomListManager,
+} from '@server/lib/collections/utils/RandomListManager';
 import type { CollectionConfig } from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
@@ -502,7 +505,11 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
 
       // A random list with only a handful of library films makes a thin row:
       // draw another; the rejected list stays in the pool
-      if (libraryIndex && libraryNeed !== Infinity) {
+      // Custom lists were picked by hand: they play however few films match
+      const isCustomList = (
+        (config.ownLists as { url: string }[] | undefined) ?? []
+      ).some((l) => normalizeListUrl(l.url) === normalizeListUrl(listUrl));
+      if (libraryIndex && libraryNeed !== Infinity && !isCustomList) {
         const minSetting = config.minLibraryItems as unknown;
         const minItems = Math.min(
           typeof minSetting === 'number' && minSetting >= 0 ? minSetting : 10,

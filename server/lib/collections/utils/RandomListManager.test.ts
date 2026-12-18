@@ -826,4 +826,32 @@ describe('marked lists (star and like)', () => {
     expect(horror).not.toContain('https://letterboxd.com/a/list/noir-night/');
     state.settings = undefined;
   });
+  it('a row without tags rotates only its custom lists', async () => {
+    state.settings = {
+      plex: {
+        collectionConfigs: [
+          {
+            id: 'c',
+            ownLists: [{ url: 'https://letterboxd.com/a/list/mine/' }],
+          },
+        ],
+      },
+    };
+    const apply = (
+      RandomListManager as unknown as {
+        applyRowLists(
+          id: string,
+          source: string,
+          urls: string[],
+          theme?: string
+        ): Promise<string[]>;
+      }
+    ).applyRowLists.bind(RandomListManager);
+    const found = 'https://letterboxd.com/b/list/found/';
+    expect(await apply('c', 'letterboxd', [found])).toEqual([
+      'https://letterboxd.com/a/list/mine/',
+    ]);
+    expect(await apply('c', 'letterboxd', [found], 'fun')).toContain(found);
+    state.settings = undefined;
+  });
 });

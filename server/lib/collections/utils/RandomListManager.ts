@@ -1052,7 +1052,9 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     } else {
       likedFitting = likedFitting.filter((l) => !(l.tags ?? []).length);
     }
-    const base = ownOnly && mine.length + likedFitting.length > 0 ? [] : urls;
+    // A row without tags that has custom lists rotates only those
+    const onlyMine = ownOnly || (!theme?.trim() && mine.length > 0);
+    const base = onlyMine && mine.length + likedFitting.length > 0 ? [] : urls;
     const seen = new Set<string>();
     const result: string[] = [];
     for (const url of [
@@ -4283,8 +4285,15 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       // If library cache is provided, check that we have at least 4 items in Plex library
       if (libraryCache) {
         // Checked within the last days (e.g. by the nightly preparation)
+        // Custom and starred lists were picked by hand: one film is enough
+        const favorite = this.drawFavorites.has(normalizeListUrl(url));
+        const minMatches = favorite ? 1 : 4;
         const known = this.readValidated()[normalizeListUrl(url)];
-        if (known && Date.now() - known.at < this.VALIDATED_TTL) {
+        if (
+          known &&
+          Date.now() - known.at < this.VALIDATED_TTL &&
+          (known.ok || !favorite)
+        ) {
           if (!known.ok) return false;
           return (
             !known.title ||
@@ -4397,13 +4406,13 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
             (id) => id !== null && userTmdbIds.has(id)
           ).length;
 
-          if (plexMatchCount >= 4) {
+          if (plexMatchCount >= minMatches) {
             this.rememberValidated(url, true, pageTitle);
             return true;
           }
         }
 
-        // Need at least 4 matches in Plex library for custom lists
+        // Too few matches in the Plex library
         this.rememberValidated(url, false, pageTitle);
         return false;
       }
