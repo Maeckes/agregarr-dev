@@ -493,6 +493,19 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
 
+  /** Lists picked by hand ("Show now"), by row and list, with pick time */
+  private static pickedDraws = new Map<string, number>();
+
+  /**
+   * The row plays this list because the user picked it: it stays, however
+   * few library films it has or however much it shares with another row
+   */
+  public static isPickedDraw(configId: string, url: string | undefined) {
+    if (!url) return false;
+    const at = this.pickedDraws.get(`${configId}|${normalizeListUrl(url)}`);
+    return at !== undefined && Date.now() - at < 60 * 60 * 1000;
+  }
+
   /**
    * A list the user picked to show now (Program: "Show now"): used once by
    * the next draw, which counts it in the row's history like any draw
@@ -523,6 +536,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         (await this.listTitle(url).catch(() => null)) ||
         (await this.extractTitleFromUrl(url, sourceType));
       this.syncRunSelectedUrls.add(url);
+      this.pickedDraws.set(`${configId}|${normalizeListUrl(url)}`, Date.now());
       await this.persistLastRandomUrl(configId, url);
       await this.persistLastRandomTitle(configId, title, url);
       logger.info(`Showing the list picked by hand: ${title}`, {

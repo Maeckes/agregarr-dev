@@ -509,7 +509,12 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
       const isCustomList = (
         (config.ownLists as { url: string }[] | undefined) ?? []
       ).some((l) => normalizeListUrl(l.url) === normalizeListUrl(listUrl));
-      if (libraryIndex && libraryNeed !== Infinity && !isCustomList) {
+      if (
+        libraryIndex &&
+        libraryNeed !== Infinity &&
+        !isCustomList &&
+        !RandomListManager.isPickedDraw(config.id, listUrl)
+      ) {
         const minSetting = config.minLibraryItems as unknown;
         const minItems = Math.min(
           typeof minSetting === 'number' && minSetting >= 0 ? minSetting : 10,

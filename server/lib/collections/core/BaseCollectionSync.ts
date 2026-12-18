@@ -955,8 +955,11 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
       .filter((k): k is string => !!k);
     const drawnUrl = await RandomListManager.currentDrawUrl(config.id);
     // Only a new draw is checked: a row keeping its list stays as it is
+    // A list picked by hand plays even when another row shows similar titles
     const kept =
-      !!drawnUrl && RandomListManager.rememberedRowUrl(config.id) === drawnUrl;
+      !!drawnUrl &&
+      (RandomListManager.rememberedRowUrl(config.id) === drawnUrl ||
+        RandomListManager.isPickedDraw(config.id, drawnUrl));
     const overlap =
       config.ownListsInOrder || kept
         ? null

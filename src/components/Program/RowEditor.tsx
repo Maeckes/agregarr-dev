@@ -85,9 +85,19 @@ const RowEditor = ({ collection, onClose, onSaved }: RowEditorProps) => {
   const showNow = async (url: string) => {
     try {
       await axios.put(`/api/v1/program/${collection.id}`, { showNow: url });
-      axios.post(`/api/v1/collections/${collection.id}/sync`).catch(() => {
-        /* a full sync may be running; it picks the list up */
-      });
+      // A sync already running drew before the pick: start one once it ends
+      const startSync = (tries: number) => {
+        axios.post(`/api/v1/collections/${collection.id}/sync`).catch((e) => {
+          if (
+            tries > 0 &&
+            axios.isAxiosError(e) &&
+            e.response?.status === 409
+          ) {
+            setTimeout(() => startSync(tries - 1), 20000);
+          }
+        });
+      };
+      startSync(45);
       addToast('Showing this list. Plex updates in a few minutes.', {
         appearance: 'success',
         autoDismiss: true,
