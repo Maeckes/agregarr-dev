@@ -398,3 +398,62 @@ describe('CloudflareSolver.fetchAsset', () => {
     expect(mockGet.mock.calls[0][1]?.headers?.Cookie).toBeUndefined();
   });
 });
+
+describe('CloudflareSolver solver cookies', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const solvedWithCookies = (marker: string) => ({
+    data: {
+      status: 'ok',
+      solution: {
+        status: 200,
+        response: `<html><title>Real Page</title><body>${marker}</body></html>`,
+        cookies: [{ name: 'cf_clearance', value: 'abc' }],
+        userAgent: 'TestAgent/1.0',
+      },
+    },
+  });
+
+  it('opens further pages with the cookies of the last solve', async () => {
+    state.settings = settingsWith([solverOne]);
+    mockPost.mockResolvedValueOnce(solvedWithCookies('solved'));
+    mockGet.mockResolvedValueOnce({
+      data: '<html><title>Page 2</title><body>direct</body></html>',
+    });
+
+    await CloudflareSolver.fetchPage('https://c1.example/list/');
+    const html = await CloudflareSolver.fetchPage(
+      'https://c1.example/list/page/2/'
+    );
+
+    expect(html).toContain('direct');
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockGet.mock.calls[0][1]?.headers).toMatchObject({
+      Cookie: 'cf_clearance=abc',
+      'User-Agent': 'TestAgent/1.0',
+    });
+  });
+
+  it('solves again when the site refuses the cookies', async () => {
+    state.settings = settingsWith([solverOne]);
+    mockPost
+      .mockResolvedValueOnce(solvedWithCookies('solved'))
+      .mockResolvedValueOnce(okResponse('solved-again'));
+    mockGet.mockRejectedValueOnce({ response: { status: 403 } });
+
+    await CloudflareSolver.fetchPage('https://c2.example/list/');
+    const html = await CloudflareSolver.fetchPage(
+      'https://c2.example/list/page/2/'
+    );
+
+    expect(html).toContain('solved-again');
+    expect(mockPost).toHaveBeenCalledTimes(2);
+
+    // Refused once: the next page goes straight to the solver
+    mockPost.mockResolvedValueOnce(okResponse('third'));
+    await CloudflareSolver.fetchPage('https://c2.example/list/page/3/');
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+});

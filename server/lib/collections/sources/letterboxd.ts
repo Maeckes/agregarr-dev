@@ -258,6 +258,15 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
 
         currentPage++;
 
+        // Letterboxd shows 100 films per list page: a shorter page without
+        // a link to the next one is the last (saves a ~25s solver fetch)
+        if (
+          pageData.length < 100 &&
+          !/<a[^>]*class="[^"]*\bnext\b/i.test(html)
+        ) {
+          break;
+        }
+
         if (libraryIndex) {
           titleHits += pageData.filter((i) => libraryIndex.hasTitle(i)).length;
           if (titleHits >= libraryNeed) {
@@ -513,13 +522,11 @@ export class LetterboxdCollectionSync extends BaseCollectionSync<'letterboxd'> {
         libraryIndex &&
         libraryNeed !== Infinity &&
         !isCustomList &&
-        !RandomListManager.isPickedDraw(config.id, listUrl)
+        !RandomListManager.isPickedDraw(config.id, listUrl) &&
+        !RandomListManager.isThinDraw(config.id, listUrl)
       ) {
-        const minSetting = config.minLibraryItems as unknown;
-        const minItems = Math.min(
-          typeof minSetting === 'number' && minSetting >= 0 ? minSetting : 10,
-          config.maxItems
-        );
+        // Same number the draw checked the list against
+        const minItems = RandomListManager.minLibraryFilms(config);
         const libraryFilms = sourceData.filter(
           (d) =>
             d.mediaType === libraryIndex.mediaType &&

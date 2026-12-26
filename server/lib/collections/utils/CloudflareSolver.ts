@@ -147,6 +147,14 @@ export class CloudflareSolver {
       );
     }
 
+    // A solve takes ~25s; the cookies it left often open further pages
+    // directly in about a second
+    // (no await without a session: the solve below starts right away)
+    if (this.hasUsableSession(domain)) {
+      const direct = await this.fetchWithSession(url, domain);
+      if (direct !== null) return direct;
+    }
+
     const failures: string[] = [];
     let blocked = false;
     for (const solver of solvers) {
@@ -448,6 +456,72 @@ export class CloudflareSolver {
     });
 
     return html;
+  }
+
+  /** Domains where pages refused the solver's cookies, until when */
+  private static sessionRefused: Map<string, number> = new Map();
+  private static readonly SESSION_REFUSED_MS = 30 * 60 * 1000;
+
+  /**
+   * Fetch a page with the cookies and user agent of the last solve for its
+   * domain. Null when there is no session, or the site refused it (the
+   * caller then solves again).
+   */
+  private static hasUsableSession(domain: string): boolean {
+    const refusedUntil = this.sessionRefused.get(domain);
+    return (
+      !!this.getSession(domain) && !(refusedUntil && refusedUntil > Date.now())
+    );
+  }
+
+  private static async fetchWithSession(
+    url: string,
+    domain: string
+  ): Promise<string | null> {
+    const session = this.getSession(domain);
+    if (!session) return null;
+    const refusedUntil = this.sessionRefused.get(domain);
+    if (refusedUntil && refusedUntil > Date.now()) return null;
+    const started = Date.now();
+    try {
+      const response = await axios.get<string>(url, {
+        responseType: 'text',
+        timeout: 20000,
+        headers: {
+          Cookie: session.cookieHeader,
+          'User-Agent': session.userAgent,
+          Accept:
+            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      const html = typeof response.data === 'string' ? response.data : '';
+      if (!html || isChallengeHtml(html)) {
+        throw new Error('challenge page');
+      }
+      this.htmlCache.set(url, { html, fetchedAt: Date.now() });
+      logger.info('Fetched page with solver cookies', {
+        label: 'Cloudflare Solver',
+        domain,
+        url,
+        fetchMs: Date.now() - started,
+      });
+      return html;
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      // 404 and the like are the page's answer, not a refused session
+      if (status && ![403, 429, 503].includes(status)) {
+        throw error;
+      }
+      this.sessionRefused.set(domain, Date.now() + this.SESSION_REFUSED_MS);
+      logger.info('Solver cookies refused, solving pages again for a while', {
+        label: 'Cloudflare Solver',
+        domain,
+        status,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
   }
 
   private static getSession(domain: string) {

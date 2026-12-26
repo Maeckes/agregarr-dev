@@ -855,3 +855,51 @@ describe('marked lists (star and like)', () => {
     state.settings = undefined;
   });
 });
+
+describe('library films a found list needs', () => {
+  it('uses minLibraryItems, default 10, at most maxItems', () => {
+    expect(RandomListManager.minLibraryFilms({ maxItems: 100 })).toBe(10);
+    expect(
+      RandomListManager.minLibraryFilms({ maxItems: 100, minLibraryItems: 3 })
+    ).toBe(3);
+    expect(RandomListManager.minLibraryFilms({ maxItems: 5 })).toBe(5);
+  });
+
+  it('reads stored checks against the need of the row', () => {
+    const checked = (
+      RandomListManager as unknown as {
+        checkedEnough(
+          e: { ok: boolean; at: number; hits?: number } | undefined,
+          need: number
+        ): boolean | undefined;
+      }
+    ).checkedEnough.bind(RandomListManager);
+    const at = Date.now();
+    expect(checked({ ok: false, at, hits: 6 }, 10)).toBe(false);
+    expect(checked({ ok: false, at, hits: 6 }, 4)).toBe(true);
+    expect(checked({ ok: true, at, hits: 4 }, 10)).toBeUndefined();
+    expect(checked({ ok: true, at, hits: 12 }, 10)).toBe(true);
+    // Old checks (4 films) without a count
+    expect(checked({ ok: true, at }, 10)).toBeUndefined();
+    expect(checked({ ok: false, at }, 10)).toBe(false);
+    expect(checked({ ok: true, at: 0, hits: 50 }, 10)).toBeUndefined();
+  });
+});
+
+describe('unreachable source', () => {
+  it('tells network failures from bad lists', () => {
+    expect(
+      RandomListManager.isUnreachableError(
+        new Error('[MDBList] getaddrinfo EAI_AGAIN api.mdblist.com')
+      )
+    ).toBe(true);
+    expect(
+      RandomListManager.isUnreachableError({ code: 'ETIMEDOUT', message: '' })
+    ).toBe(true);
+    expect(
+      RandomListManager.isUnreachableError(
+        new Error('[MDBList] HTTP 404 Not Found - List not found.')
+      )
+    ).toBe(false);
+  });
+});

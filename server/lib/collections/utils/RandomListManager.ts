@@ -115,6 +115,7 @@ interface ValidatedEntry {
   ok: boolean; // enough library titles
   at: number; // ms
   title?: string; // page title, for the title filters of later draws
+  hits?: number; // library films found on the first page (counted up to the need)
 }
 
 interface RowItemsEntry {
@@ -489,6 +490,113 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   private static drawAllowsRanking = false;
   /** Custom and tagged lists of the current draw: no title filters */
   private static drawFavorites = new Set<string>();
+  /** Library films a found list needs for the row of the current draw */
+  private static drawMinMatches = 4;
+
+  /**
+   * Letterboxd pages fetched to check lists in the running draw. Each one
+   * costs ~25s through a solver, so a draw stops fetching after
+   * MAX_DRAW_PAGE_CHECKS and takes the best list it saw.
+   */
+  private static readonly MAX_DRAW_PAGE_CHECKS = 6;
+  private static drawPageChecks = 0;
+  private static drawBest: { url: string; hits: number } | null = null;
+
+  /**
+   * Checks in a row that failed because the source could not be reached
+   * (DNS, timeout, solver down). After MAX_SOURCE_ERRORS the draw gives up
+   * instead of trying hundreds of lists that fail the same way.
+   */
+  private static readonly MAX_SOURCE_ERRORS = 3;
+  private static drawSourceErrors = 0;
+
+  /** Lists taken with fewer films than the row wants (no redraw) */
+  private static thinDraws = new Set<string>();
+
+  /** The draw took this list with too few films, after its page budget */
+  public static isThinDraw(configId: string, url: string | undefined) {
+    return !!url && this.thinDraws.has(`${configId}|${normalizeListUrl(url)}`);
+  }
+
+  /** The error says the source was not reached, not that the list is bad */
+  public static isUnreachableError(error: unknown): boolean {
+    const code = (error as { code?: unknown })?.code;
+    const message = error instanceof Error ? error.message : String(error);
+    return (
+      (typeof code === 'string' &&
+        /^(EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ECONNABORTED|EHOSTUNREACH|ENETUNREACH)$/.test(
+          code
+        )) ||
+      /EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|socket hang up|timeout|Could not reach|Cloudflare solver\(s\) failed|backing off/i.test(
+        message
+      )
+    );
+  }
+
+  /** Count a failed check; true when the source looks unreachable */
+  private static noteCheckError(error: unknown): void {
+    if (this.isUnreachableError(error)) this.drawSourceErrors++;
+  }
+
+  /**
+   * Library films a found random list needs before the row plays it
+   * (minLibraryItems, default 10, at most maxItems). The check at draw time
+   * and the count after the list is fetched use the same number, so a list
+   * that passes the check is not thrown out after its pages were fetched.
+   */
+  public static minLibraryFilms(config?: {
+    minLibraryItems?: unknown;
+    maxItems?: number;
+  }): number {
+    const setting = config?.minLibraryItems;
+    const min = typeof setting === 'number' && setting >= 0 ? setting : 10;
+    const max =
+      config?.maxItems && config.maxItems > 0 ? config.maxItems : Infinity;
+    return Math.min(min, max);
+  }
+
+  /** What the check at draw time asks of a row (4 without a row limit) */
+  private static drawNeedFor(config?: {
+    minLibraryItems?: unknown;
+    maxItems?: number;
+  }): number {
+    // Rows without maxItems skip the count after fetching
+    return config?.maxItems && config.maxItems > 0
+      ? this.minLibraryFilms(config)
+      : 4;
+  }
+
+  /** The row's need, read from its config (4 when the row is unknown) */
+  private static async rowMinMatches(configId?: string): Promise<number> {
+    if (!configId) return 4;
+    const { getSettings } = await import('@server/lib/settings');
+    const entry = this.resolveConfigEntry(
+      getSettings().plex.collectionConfigs ?? [],
+      configId
+    );
+    return this.drawNeedFor(
+      entry?.config as { minLibraryItems?: unknown; maxItems?: number }
+    );
+  }
+
+  /**
+   * A stored list check, read for a need of `need` library films:
+   * true = enough, false = too few, undefined = check again
+   */
+  private static checkedEnough(
+    entry: ValidatedEntry | undefined,
+    need: number
+  ): boolean | undefined {
+    if (!entry || Date.now() - entry.at >= this.VALIDATED_TTL) return undefined;
+    if (typeof entry.hits === 'number') {
+      if (entry.hits >= need) return true;
+      // An ok check stopped counting at its own need: count again
+      return entry.ok ? undefined : false;
+    }
+    // Checks from before hits were stored needed 4 films
+    if (!entry.ok) return need >= 4 ? false : undefined;
+    return need <= 4 ? true : undefined;
+  }
 
   /** Rows whose next sync should draw even while they are off today */
   private static drawRequests = new Map<string, number>();
@@ -723,6 +831,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     // Country themes ("italian cinema") keep country lists in validation
     this.drawAllowsCountry = themeAllowsCountry(theme);
     this.drawAllowsRanking = themeAllowsRanking(theme);
+    this.drawMinMatches = await this.rowMinMatches(configId);
     try {
       return await this.drawUrlWithTitle(
         sourceType,
@@ -735,6 +844,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     } finally {
       this.drawAllowsCountry = false;
       this.drawAllowsRanking = false;
+      this.drawMinMatches = 4;
     }
   }
 
@@ -1302,7 +1412,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
   private static rememberValidated(
     url: string,
     ok: boolean,
-    title?: string
+    title?: string,
+    hits?: number
   ): void {
     const file = this.validatedPath();
     if (!file) return;
@@ -1313,7 +1424,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       for (const [key, entry] of Object.entries(this.readValidated())) {
         if (now - entry.at < this.VALIDATED_TTL) entries[key] = entry;
       }
-      entries[normalizeListUrl(url)] = { ok, at: now, title };
+      entries[normalizeListUrl(url)] = { ok, at: now, title, hits };
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(entries));
       fs.renameSync(tmp, file);
@@ -1379,9 +1490,17 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           const usage = await this.getRandomListUsage(config.id, sourceType);
           const { ranked, freshCount } = this.rankRandomCandidates(urls, usage);
           const validated = this.readValidated();
+          this.drawMinMatches = this.drawNeedFor(config);
+          this.drawPageChecks = 0;
           let rowReady = ranked
             .slice(0, freshCount)
-            .filter((u) => validated[normalizeListUrl(u)]?.ok).length;
+            .filter(
+              (u) =>
+                this.checkedEnough(
+                  validated[normalizeListUrl(u)],
+                  this.drawMinMatches
+                ) === true
+            ).length;
           let rowChecks = 0;
           this.drawAllowsCountry = themeAllowsCountry(theme);
           this.drawAllowsRanking = themeAllowsRanking(theme);
@@ -1392,8 +1511,14 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
             ) {
               break;
             }
-            const known = validated[normalizeListUrl(url)];
-            if (known && Date.now() - known.at < this.VALIDATED_TTL) continue;
+            if (
+              this.checkedEnough(
+                validated[normalizeListUrl(url)],
+                this.drawMinMatches
+              ) !== undefined
+            ) {
+              continue;
+            }
             rowChecks++;
             checked++;
             if (
@@ -1415,6 +1540,8 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
       this.themeMaxAge = this.THEME_TTL;
       this.drawAllowsCountry = false;
       this.drawAllowsRanking = false;
+      this.drawMinMatches = 4;
+      this.drawPageChecks = 0;
     }
     logger.info(
       `Prepared random rows: ${checked} lists checked, ${ready} ready`,
@@ -1737,8 +1864,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     // Lists checked overnight first: the draw needs no slow page fetch
     const validated = this.readValidated();
     const prepared = (u: string) => {
-      const v = validated[normalizeListUrl(u)];
-      return v?.ok && Date.now() - v.at < this.VALIDATED_TTL ? 1 : 0;
+      return this.checkedEnough(
+        validated[normalizeListUrl(u)],
+        this.drawMinMatches
+      )
+        ? 1
+        : 0;
     };
     freshOrder.sort((a, b) => prepared(b) - prepared(a));
     if (favoritesFirst) {
@@ -1885,10 +2016,25 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     const { ranked, freshCount } = this.rankRandomCandidates(urls, usage);
     const maxAttempts = Math.min(500, ranked.length);
     const triedUrls = new Set<string>();
+    this.drawPageChecks = 0;
+    this.drawBest = null;
+    this.drawSourceErrors = 0;
+    if (configId) {
+      for (const key of [...this.thinDraws]) {
+        if (key.startsWith(`${configId}|`)) this.thinDraws.delete(key);
+      }
+    }
 
     for (let i = 0; i < maxAttempts; i++) {
       const selectedUrl = ranked[i];
       triedUrls.add(selectedUrl);
+      if (this.drawSourceErrors >= this.MAX_SOURCE_ERRORS) {
+        logger.warn(
+          `${sourceType} could not be reached ${this.drawSourceErrors} times in a row, giving up this draw`,
+          { label: 'RandomListManager', sourceType, triedUrls: triedUrls.size }
+        );
+        return null;
+      }
 
       logger.debug(`Validating random URL (attempt ${i + 1}): ${selectedUrl}`, {
         label: 'RandomListManager',
@@ -1932,6 +2078,21 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           error: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+
+    // Page budget used up: take the list with the most library films seen
+    const best = this.drawBest as { url: string; hits: number } | null;
+    if (sourceType === 'letterboxd' && best && best.hits > 0) {
+      this.syncRunSelectedUrls.add(best.url);
+      if (configId) {
+        this.thinDraws.add(`${configId}|${normalizeListUrl(best.url)}`);
+        await this.persistLastRandomUrl(configId, best.url);
+      }
+      logger.info(
+        `No list with ${this.drawMinMatches} library films after ${this.drawPageChecks} page checks, taking the best one (${best.hits} films): ${best.url}`,
+        { label: 'RandomListManager', sourceType, selectedUrl: best.url }
+      );
+      return best.url;
     }
 
     logger.warn(
@@ -3254,6 +3415,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         const data = await client.getCustomList(url, { limit: 500 });
         items = (targetMediaType === 'tv' ? data.shows : data.movies) ?? [];
       }
+      this.drawSourceErrors = 0;
       if (items.length === 0) return false;
       if (!libraryCache) return true;
 
@@ -3293,6 +3455,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         label: 'RandomListManager',
         error: error instanceof Error ? error.message : String(error),
       });
+      this.noteCheckError(error);
       return false;
     }
   }
@@ -4389,21 +4552,33 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         // Checked within the last days (e.g. by the nightly preparation)
         // Custom and starred lists were picked by hand: one film is enough
         const favorite = this.drawFavorites.has(normalizeListUrl(url));
-        const minMatches = favorite ? 1 : 4;
+        // Found lists need as many films as the row keeps after fetching
+        const minMatches = favorite ? 1 : this.drawMinMatches;
         const known = this.readValidated()[normalizeListUrl(url)];
-        if (
-          known &&
-          Date.now() - known.at < this.VALIDATED_TTL &&
-          (known.ok || !favorite)
-        ) {
-          if (!known.ok) return false;
+        const enough = this.checkedEnough(known, minMatches);
+        if (known && enough !== undefined) {
+          if (!enough) {
+            // Still the best one if nothing better turns up
+            if (
+              (known.hits ?? 0) > (this.drawBest?.hits ?? 0) &&
+              (!known.title ||
+                (isAllowedListTitle(known.title, this.drawAllowsCountry) &&
+                  !isChartListTitle(known.title, this.drawAllowsRanking)))
+            ) {
+              this.drawBest = { url, hits: known.hits ?? 0 };
+            }
+            return false;
+          }
           return (
             !known.title ||
-            this.drawFavorites.has(normalizeListUrl(url)) ||
+            favorite ||
             (isAllowedListTitle(known.title, this.drawAllowsCountry) &&
               !isChartListTitle(known.title, this.drawAllowsRanking))
           );
         }
+        // Page budget of this draw used up: only checked lists from here on
+        if (this.drawPageChecks >= this.MAX_DRAW_PAGE_CHECKS) return false;
+        this.drawPageChecks++;
         const { getSettings } = await import('@server/lib/settings');
         const usePlainHttpValidation =
           getSettings().main.letterboxdUsePlainHttp ?? true;
@@ -4419,6 +4594,7 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           );
           html = await CloudflareSolver.fetchPage(url);
         }
+        this.drawSourceErrors = 0;
 
         // Only English or German lists
         const pageTitle = html
@@ -4447,9 +4623,11 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         );
         const letterboxdCollections =
           new LetterboxdCollections.LetterboxdCollectionSync();
+        // The whole first page (up to 100 films): the row needs up to
+        // minLibraryItems of them
         const letterboxdItems = letterboxdCollections.parseLetterboxdListHtml(
           html,
-          Math.min(maxItems, 50)
+          Math.min(maxItems, 100)
         );
 
         // Skip maxItems validation - let the normal collection filtering handle it
@@ -4509,19 +4687,23 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
           ).length;
 
           if (plexMatchCount >= minMatches) {
-            this.rememberValidated(url, true, pageTitle);
+            this.rememberValidated(url, true, pageTitle, plexMatchCount);
             return true;
           }
         }
 
         // Too few matches in the Plex library
-        this.rememberValidated(url, false, pageTitle);
+        this.rememberValidated(url, false, pageTitle, plexMatchCount);
+        if (plexMatchCount > (this.drawBest?.hits ?? 0)) {
+          this.drawBest = { url, hits: plexMatchCount };
+        }
         return false;
       }
 
       // Fallback: if no library cache, just check it's a movie collection
       return targetMediaType === 'movie';
     } catch (error) {
+      this.noteCheckError(error);
       return false;
     }
   }
