@@ -60,9 +60,9 @@ interface RawItem {
 
 const RATING_TTL = 30 * 24 * 60 * 60 * 1000;
 /** Film pages fetched per dialog open for Letterboxd ratings (cached after) */
-const MAX_FILM_PAGES = 20;
+const MAX_FILM_PAGES = 30;
 /** Only the best titles by IMDb get a Letterboxd rating */
-const LETTERBOXD_RATED_TOP = 60;
+const LETTERBOXD_RATED_TOP = 30;
 const FAILED_TTL = 24 * 60 * 60 * 1000;
 
 function rowMedia(config: CollectionConfig): 'movie' | 'tv' {
@@ -208,20 +208,27 @@ async function fetchFilmPage(url: string): Promise<string> {
 }
 
 /** Rated titles first: the dialog sorts by rating, the rest can wait */
-function ratingCandidates(items: ListMissingItem[]): ListMissingItem[] {
-  return items
-    .filter((i) => !!i.letterboxdUrl)
-    .sort(
-      (a, b) =>
-        (b.imdbRating ?? -1) - (a.imdbRating ?? -1) ||
-        (b.imdbVotes ?? 0) - (a.imdbVotes ?? 0)
-    )
-    .slice(0, LETTERBOXD_RATED_TOP);
+function ratingCandidates(
+  items: ListMissingItem[],
+  skip?: Set<number>
+): ListMissingItem[] {
+  return (
+    items
+      // Titles already in Radarr need no rating
+      .filter((i) => !!i.letterboxdUrl && !skip?.has(i.tmdbId))
+      .sort(
+        (a, b) =>
+          (b.imdbRating ?? -1) - (a.imdbRating ?? -1) ||
+          (b.imdbVotes ?? 0) - (a.imdbVotes ?? 0)
+      )
+      .slice(0, LETTERBOXD_RATED_TOP)
+  );
 }
 
 async function addLetterboxdRatings(
   items: ListMissingItem[],
-  limit: number
+  limit: number,
+  skip?: Set<number>
 ): Promise<void> {
   const file = await ratingCacheFile();
   const cache = readRatingCache(file);
@@ -235,7 +242,7 @@ async function addLetterboxdRatings(
   }
   // Each film page goes through the Cloudflare solver (a browser): only the
   // best rated titles by IMDb, a few at a time
-  const todo = ratingCandidates(items)
+  const todo = ratingCandidates(items, skip)
     .filter((i) => i.letterboxdRating === undefined)
     .slice(0, limit);
   if (todo.length === 0) return;
@@ -415,7 +422,8 @@ async function buildDetails(
   config: CollectionConfig,
   listUrl: string,
   media: 'movie' | 'tv',
-  filmPageLimit: number
+  filmPageLimit: number,
+  skip?: Set<number>
 ): Promise<ListDetails> {
   const [raw, library] = await Promise.all([
     fetchListItems(config, listUrl, media),
@@ -481,7 +489,9 @@ async function buildDetails(
   ]);
   // Letterboxd ratings from MDBList; film pages only for titles it lacks
   await addMdbListRatings(items, media);
-  if (media === 'movie') await addLetterboxdRatings(items, filmPageLimit);
+  if (media === 'movie') {
+    await addLetterboxdRatings(items, filmPageLimit, skip);
+  }
   return { at: Date.now(), total: raw.length, items };
 }
 
@@ -491,7 +501,8 @@ async function listDetails(
   listUrl: string,
   media: 'movie' | 'tv',
   fresh: boolean,
-  filmPageLimit: number
+  filmPageLimit: number,
+  skip?: Set<number>
 ): Promise<ListDetails> {
   const key = detailsKey(media, listUrl);
   const running = detailsJobs.get(key);
@@ -503,17 +514,17 @@ async function listDetails(
       if (
         media === 'movie' &&
         filmPageLimit > 0 &&
-        ratingCandidates(cached.items).some(
+        ratingCandidates(cached.items, skip).some(
           (i) => i.letterboxdRating === undefined
         )
       ) {
-        await addLetterboxdRatings(cached.items, filmPageLimit);
+        await addLetterboxdRatings(cached.items, filmPageLimit, skip);
         await storeDetails(key, cached);
       }
       return cached;
     }
   }
-  const job = buildDetails(config, listUrl, media, filmPageLimit)
+  const job = buildDetails(config, listUrl, media, filmPageLimit, skip)
     .then(async (details) => {
       await storeDetails(key, details);
       return details;
@@ -535,16 +546,23 @@ export async function getMissingForRow(
   if (!listUrl) throw new Error('The row shows no list yet');
   const media = rowMedia(config);
 
-  const [details, library, arr] = await Promise.all([
-    listDetails(config, listUrl, media, fresh, MAX_FILM_PAGES),
+  const arr = await arrIds(config, media).catch((error) => {
+    logger.warn('Could not read Radarr/Sonarr', {
+      label: 'Program Missing',
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  });
+  const [details, library] = await Promise.all([
+    listDetails(
+      config,
+      listUrl,
+      media,
+      fresh,
+      MAX_FILM_PAGES,
+      media === 'movie' && arr ? arr : undefined
+    ),
     getLibraryTmdbIds(media),
-    arrIds(config, media).catch((error) => {
-      logger.warn('Could not read Radarr/Sonarr', {
-        label: 'Program Missing',
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return undefined;
-    }),
   ]);
   // Library and Radarr/Sonarr change more often than the list: check now
   const items = details.items
