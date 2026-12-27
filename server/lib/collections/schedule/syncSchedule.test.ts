@@ -702,14 +702,14 @@ describe('spread quiet period', () => {
 describe('reconcileSchedule mode changes and repairs', () => {
   const now = L(2026, 11, 29, 10, 0);
 
-  it('start-now to a dated schedule resolves a new future anchor', () => {
+  it('start-now to a recently passed date continues its cycle', () => {
     const prev = sched({ preset: '1d', anchorAt: '2026-11-28T09:00' });
     const r = reconcileSchedule(
       prev,
       sched({ startNow: false, startDate: '28-11', startTime: '09:00' }),
       now
     );
-    expect(r.schedule.anchorAt).toBe('2027-11-28T09:00');
+    expect(r.schedule.anchorAt).toBe('2026-11-28T09:00');
     expect(r.immediate).toBe(false);
   });
 
@@ -861,7 +861,7 @@ describe('dated schedule saved after its start time', () => {
     ).toEqual(new Date(2026, 11, 20, 9, 0));
   });
 
-  it('a date more than one cycle ago still waits for next year', () => {
+  it('a date weeks ago continues its cycle (row saved again later)', () => {
     const r = reconcileSchedule(
       undefined,
       {
@@ -874,7 +874,27 @@ describe('dated schedule saved after its start time', () => {
       } as never,
       evening
     );
-    expect(r.schedule.anchorAt).toBe('2027-12-01T09:00');
+    expect(r.schedule.anchorAt).toBe('2026-12-01T09:00');
+    const spec = toSpec(r.schedule);
+    expect(
+      nextRunAfter(spec as never, r.schedule.anchorAt as string, evening)
+    ).toEqual(new Date(2026, 11, 15, 9, 0));
+  });
+
+  it('a date nearer ahead than behind waits for it (event start)', () => {
+    const r = reconcileSchedule(
+      undefined,
+      {
+        enabled: true,
+        scheduleType: 'preset',
+        preset: '1d',
+        startNow: false,
+        startDate: '20-02',
+        startTime: '09:00',
+      } as never,
+      evening
+    );
+    expect(r.schedule.anchorAt).toBe('2027-02-20T09:00');
   });
 
   it('a yearly schedule keeps waiting for the date', () => {

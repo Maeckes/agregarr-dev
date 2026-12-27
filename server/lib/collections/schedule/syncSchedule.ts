@@ -346,9 +346,10 @@ export const reconcileSchedule = (
           now,
           dateMode
         );
-    // A start date that passed less than one cycle ago (a weekly schedule
-    // from today 09:00, saved at 20:00) continues that cycle instead of
-    // waiting for the date to come round next year
+    // A start date that already passed this season (a weekly schedule from
+    // 13-12, saved on 27-12) continues that cycle instead of waiting for the
+    // date to come round next year: it does when the date passed less than
+    // one cycle ago or is nearer behind than ahead. Yearly cycles wait.
     const cycle = cycleMs(spec);
     if (!keep && dateMode === 'future' && cycle !== null) {
       const past = resolveDateAnchor(
@@ -358,7 +359,12 @@ export const reconcileSchedule = (
         'past'
       );
       const pastAt = anchorInstant(past);
-      if (pastAt && now.getTime() - pastAt.getTime() < cycle) anchor = past;
+      const futureAt = anchor ? anchorInstant(anchor) : null;
+      if (pastAt) {
+        const behind = now.getTime() - pastAt.getTime();
+        const ahead = futureAt ? futureAt.getTime() - now.getTime() : Infinity;
+        if (behind < cycle || behind < ahead) anchor = past;
+      }
     }
     return {
       schedule: withAnchor(merged, anchor),
