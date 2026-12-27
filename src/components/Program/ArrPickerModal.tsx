@@ -48,6 +48,7 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
   const [sort, setSort] = useState<SortKey>('imdb');
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -102,6 +103,7 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
   const add = async () => {
     if (!data || picked.size === 0) return;
     setAdding(true);
+    setAddError(null);
     try {
       const r = await axios.post<{
         added: number;
@@ -122,6 +124,7 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
       );
       if (!failed.length) onClose();
       else {
+        setAddError(`${arrName} refused: ${failed.join(', ')}`);
         setData({
           ...data,
           items: data.items.map((i) =>
@@ -133,7 +136,8 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
         setPicked(new Set());
       }
     } catch (e) {
-      addToast(errorText(e), { appearance: 'error', autoDismiss: true });
+      // Keep the picks: nothing was added
+      setAddError(errorText(e));
     } finally {
       setAdding(false);
     }
@@ -212,6 +216,11 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
               </button>
             )}
           </div>
+          {addError && (
+            <div className="mb-3 rounded bg-red-900/40 px-3 py-2 text-sm text-red-300">
+              {addError}
+            </div>
+          )}
           <div className="max-h-[60vh] space-y-1 overflow-y-auto pr-1">
             {items.map((i) => {
               const on = picked.has(i.tmdbId);

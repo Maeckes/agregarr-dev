@@ -3,7 +3,11 @@ import TheMovieDb from '@server/api/themoviedb';
 import { getRepository } from '@server/datasource';
 import { User } from '@server/entity/User';
 import type { MissingItem } from '@server/lib/collections/core/types';
-import type { CollectionConfig } from '@server/lib/settings';
+import type {
+  CollectionConfig,
+  RadarrSettings,
+  SonarrSettings,
+} from '@server/lib/settings';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import fs from 'fs';
@@ -526,6 +530,58 @@ export function prefetchMissing(configId: string, url: string): void {
   }, PREFETCH_DELAY_MS).unref?.();
 }
 
+/**
+ * The quality profile and root folder the row would add with must exist in
+ * Radarr/Sonarr (settings can point at ones deleted there since)
+ */
+async function checkArrSetup(
+  config: CollectionConfig,
+  media: 'movie' | 'tv'
+): Promise<void> {
+  const settings = getSettings();
+  const { getRadarrAPI, getSonarrAPI } = await import(
+    '@server/lib/collections/services/ArrTagUtils'
+  );
+  const name = media === 'movie' ? 'Radarr' : 'Sonarr';
+  const serverId =
+    media === 'movie'
+      ? config.directDownloadRadarrServerId
+      : config.directDownloadSonarrServerId;
+  const servers: (RadarrSettings | SonarrSettings)[] =
+    media === 'movie' ? settings.radarr : settings.sonarr;
+  const server =
+    (serverId !== undefined && serverId !== null
+      ? servers.find((s) => s.id === serverId)
+      : undefined) ?? servers.find((s) => s.isDefault);
+  if (!server) throw new Error(`No default ${name} server is set up`);
+  const profileId =
+    (media === 'movie'
+      ? config.directDownloadRadarrProfileId
+      : config.directDownloadSonarrProfileId) || server.activeProfileId;
+  const rootFolder =
+    (media === 'movie'
+      ? config.directDownloadRadarrRootFolder
+      : config.directDownloadSonarrRootFolder) ?? server.activeDirectory;
+  const api =
+    media === 'movie' ? getRadarrAPI(server.id) : getSonarrAPI(server.id);
+  const [profiles, folders] = await Promise.all([
+    api.getProfiles(),
+    api.getRootFolders(),
+  ]);
+  const problems: string[] = [];
+  if (!profiles.some((p) => p.id === Number(profileId))) {
+    problems.push(`quality profile ${profileId} no longer exists`);
+  }
+  if (!folders.some((f) => f.path === rootFolder)) {
+    problems.push(`root folder ${rootFolder} does not exist`);
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `${name}: ${problems.join(', ')}. Pick them again in Settings → ${name}.`
+    );
+  }
+}
+
 /** Add the picked titles of a row's list to Radarr/Sonarr */
 export async function addMissingForRow(
   configId: string,
@@ -537,6 +593,7 @@ export async function addMissingForRow(
   const known = await getMissingForRow(configId, url);
   const wanted = new Set(tmdbIds);
   const picked = known.items.filter((i) => wanted.has(i.tmdbId));
+  if (picked.some((i) => !i.inArr)) await checkArrSetup(config, media);
   const { directDownloadService } = await import(
     '@server/lib/collections/services/DirectDownloadService'
   );
