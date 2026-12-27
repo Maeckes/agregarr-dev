@@ -59,8 +59,11 @@ interface RawItem {
 }
 
 const RATING_TTL = 30 * 24 * 60 * 60 * 1000;
-/** Film pages fetched per request for Letterboxd ratings (cached after) */
-const MAX_FILM_PAGES = 120;
+/** Film pages fetched per dialog open for Letterboxd ratings (cached after) */
+const MAX_FILM_PAGES = 20;
+/** Only the best titles by IMDb get a Letterboxd rating */
+const LETTERBOXD_RATED_TOP = 60;
+const FAILED_TTL = 24 * 60 * 60 * 1000;
 
 function rowMedia(config: CollectionConfig): 'movie' | 'tv' {
   const libraries = getSettings().plex.libraries || [];
@@ -104,6 +107,8 @@ async function fetchListItems(
     subtype: 'custom',
     maxItems: 0,
     template: undefined,
+    // TMDB search is enough here: no film page per uncertain title
+    skipFilmPages: true,
   } as unknown as CollectionConfig;
   if (/letterboxd\.com/i.test(url)) {
     const { LetterboxdCollectionSync } = await import(
@@ -158,7 +163,10 @@ async function inParallel<T>(
 
 // --- Letterboxd ratings (film pages), cached on disk -----------------------
 
-type RatingCache = Record<string, { r: number | null; at: number }>;
+type RatingCache = Record<
+  string,
+  { r: number | null; at: number; failed?: boolean }
+>;
 
 async function ratingCacheFile(): Promise<string | null> {
   const { RandomListManager } = await import(
@@ -199,6 +207,18 @@ async function fetchFilmPage(url: string): Promise<string> {
   return CloudflareSolver.fetchPage(url);
 }
 
+/** Rated titles first: the dialog sorts by rating, the rest can wait */
+function ratingCandidates(items: ListMissingItem[]): ListMissingItem[] {
+  return items
+    .filter((i) => !!i.letterboxdUrl)
+    .sort(
+      (a, b) =>
+        (b.imdbRating ?? -1) - (a.imdbRating ?? -1) ||
+        (b.imdbVotes ?? 0) - (a.imdbVotes ?? 0)
+    )
+    .slice(0, LETTERBOXD_RATED_TOP);
+}
+
 async function addLetterboxdRatings(
   items: ListMissingItem[],
   limit: number
@@ -206,31 +226,36 @@ async function addLetterboxdRatings(
   const file = await ratingCacheFile();
   const cache = readRatingCache(file);
   const now = Date.now();
-  const todo: ListMissingItem[] = [];
   for (const item of items) {
     if (!item.letterboxdUrl) continue;
     const hit = cache[item.letterboxdUrl];
-    if (hit && now - hit.at < RATING_TTL) item.letterboxdRating = hit.r;
-    else todo.push(item);
+    if (hit && now - hit.at < (hit.failed ? FAILED_TTL : RATING_TTL)) {
+      item.letterboxdRating = hit.r;
+    }
   }
-  let changed = false;
-  await inParallel(todo.slice(0, limit), 3, async (item) => {
+  // Each film page goes through the Cloudflare solver (a browser): only the
+  // best rated titles by IMDb, a few at a time
+  const todo = ratingCandidates(items)
+    .filter((i) => i.letterboxdRating === undefined)
+    .slice(0, limit);
+  if (todo.length === 0) return;
+  await inParallel(todo, 2, async (item) => {
+    const url = item.letterboxdUrl as string;
     try {
-      const html = await fetchFilmPage(item.letterboxdUrl as string);
+      const html = await fetchFilmPage(url);
       item.letterboxdRating = parseLetterboxdRating(html);
-      cache[item.letterboxdUrl as string] = {
-        r: item.letterboxdRating,
-        at: Date.now(),
-      };
-      changed = true;
+      cache[url] = { r: item.letterboxdRating, at: Date.now() };
     } catch (error) {
-      logger.debug(`Letterboxd rating failed for ${item.letterboxdUrl}`, {
+      // Don't ask again for a day
+      item.letterboxdRating = null;
+      cache[url] = { r: null, at: Date.now(), failed: true };
+      logger.debug(`Letterboxd rating failed for ${url}`, {
         label: 'Program Missing',
         error: error instanceof Error ? error.message : String(error),
       });
     }
   });
-  if (changed && file) {
+  if (file) {
     try {
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(cache));
@@ -395,10 +420,10 @@ async function buildDetails(
         });
       }
     })(),
-    media === 'movie'
-      ? addLetterboxdRatings(items, filmPageLimit)
-      : Promise.resolve(),
+    Promise.resolve(),
   ]);
+  // After IMDb: the best rated titles get a Letterboxd rating first
+  if (media === 'movie') await addLetterboxdRatings(items, filmPageLimit);
   return { at: Date.now(), total: raw.length, items };
 }
 
@@ -419,8 +444,9 @@ async function listDetails(
       // Letterboxd ratings left out last time (limit, errors): fill them in
       if (
         media === 'movie' &&
-        cached.items.some(
-          (i) => i.letterboxdUrl && i.letterboxdRating === undefined
+        filmPageLimit > 0 &&
+        ratingCandidates(cached.items).some(
+          (i) => i.letterboxdRating === undefined
         )
       ) {
         await addLetterboxdRatings(cached.items, filmPageLimit);
@@ -515,8 +541,8 @@ export function prefetchMissing(configId: string, url: string): void {
             next.url,
             rowMedia(config),
             false,
-            // No one is waiting: read every rating
-            Infinity
+            // Film pages cost a solver browser each: only when the dialog opens
+            0
           );
           logger.debug('Read ahead missing titles', {
             label: 'Program Missing',
