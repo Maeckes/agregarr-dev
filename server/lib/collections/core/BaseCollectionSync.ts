@@ -985,6 +985,12 @@ export abstract class BaseCollectionSync<TSource extends CollectionSource>
       return true;
     }
     RandomListManager.rememberRowItems(config.id, drawnUrl, keys);
+    if (drawnUrl) {
+      // Read the list's missing titles and ratings ahead for the Program page
+      void import('@server/lib/collections/program/missingItems')
+        .then((m) => m.prefetchMissing(config.id, drawnUrl))
+        .catch(() => undefined);
+    }
     return false;
   }
 

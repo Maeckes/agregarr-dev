@@ -161,7 +161,11 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
       okText={
         adding
           ? 'Adding…'
-          : `Add ${picked.size || ''} to ${arrName}`.replace('  ', ' ')
+          : !data
+          ? 'Loading…'
+          : picked.size === 0
+          ? 'Select titles'
+          : `Add ${picked.size} to ${arrName}`
       }
       okDisabled={adding || picked.size === 0 || !!data?.arrMissing}
       customMaxWidth="sm:max-w-3xl"

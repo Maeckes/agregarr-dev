@@ -52,15 +52,9 @@ interface RawItem {
   letterboxdUrl?: string;
 }
 
-const CACHE_MS = 30 * 60 * 1000;
 const RATING_TTL = 30 * 24 * 60 * 60 * 1000;
 /** Film pages fetched per request for Letterboxd ratings (cached after) */
 const MAX_FILM_PAGES = 120;
-
-const resultCache = new Map<
-  string,
-  { at: number; result: ListMissingResult }
->();
 
 function rowMedia(config: CollectionConfig): 'movie' | 'tv' {
   const libraries = getSettings().plex.libraries || [];
@@ -199,7 +193,10 @@ async function fetchFilmPage(url: string): Promise<string> {
   return CloudflareSolver.fetchPage(url);
 }
 
-async function addLetterboxdRatings(items: ListMissingItem[]): Promise<void> {
+async function addLetterboxdRatings(
+  items: ListMissingItem[],
+  limit: number
+): Promise<void> {
   const file = await ratingCacheFile();
   const cache = readRatingCache(file);
   const now = Date.now();
@@ -211,7 +208,7 @@ async function addLetterboxdRatings(items: ListMissingItem[]): Promise<void> {
     else todo.push(item);
   }
   let changed = false;
-  await inParallel(todo.slice(0, MAX_FILM_PAGES), 3, async (item) => {
+  await inParallel(todo.slice(0, limit), 3, async (item) => {
     try {
       const html = await fetchFilmPage(item.letterboxdUrl as string);
       item.letterboxdRating = parseLetterboxdRating(html);
@@ -270,23 +267,68 @@ function findRow(configId: string): CollectionConfig {
   return config;
 }
 
-/** Titles of the list (default: the row's current one) not in the library */
-export async function getMissingForRow(
-  configId: string,
-  url?: string,
-  fresh = false
-): Promise<ListMissingResult> {
-  const config = findRow(configId);
-  const listUrl =
-    url || (config as { lastRandomUrl?: string }).lastRandomUrl || '';
-  if (!listUrl) throw new Error('The row shows no list yet');
-  const key = `${configId}|${listUrl}`;
-  const cached = resultCache.get(key);
-  if (!fresh && cached && Date.now() - cached.at < CACHE_MS) {
-    return cached.result;
-  }
+// --- List details, cached on disk ------------------------------------------
 
-  const media = rowMedia(config);
+interface ListDetails {
+  at: number;
+  /** Titles on the list (of the row's media type) */
+  total: number;
+  /** Titles that were not in the library when the details were read */
+  items: ListMissingItem[];
+}
+
+/** List contents change rarely; ratings even less */
+const DETAILS_TTL = 7 * 24 * 60 * 60 * 1000;
+const DETAILS_MAX = 300;
+const detailsJobs = new Map<string, Promise<ListDetails>>();
+
+const detailsKey = (media: string, url: string) =>
+  `${media}|${url.replace(/\/+$/, '').toLowerCase()}`;
+
+async function detailsFile(): Promise<string | null> {
+  const { RandomListManager } = await import(
+    '@server/lib/collections/utils/RandomListManager'
+  );
+  return RandomListManager.dataFile('list-details.json');
+}
+
+function readDetails(file: string | null): Record<string, ListDetails> {
+  if (!file || !fs.existsSync(file)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
+      string,
+      ListDetails
+    >;
+  } catch {
+    return {};
+  }
+}
+
+async function storeDetails(key: string, details: ListDetails): Promise<void> {
+  const file = await detailsFile();
+  if (!file) return;
+  try {
+    const all = { ...readDetails(file), [key]: details };
+    const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    for (const old of keys.slice(DETAILS_MAX)) delete all[old];
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(all));
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    logger.debug('Could not store list details', {
+      label: 'Program Missing',
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Resolve the whole list and read the ratings of titles not in the library */
+async function buildDetails(
+  config: CollectionConfig,
+  listUrl: string,
+  media: 'movie' | 'tv',
+  filmPageLimit: number
+): Promise<ListDetails> {
   const [raw, library] = await Promise.all([
     fetchListItems(config, listUrl, media),
     getLibraryTmdbIds(media),
@@ -323,7 +365,7 @@ export async function getMissingForRow(
     }
   });
 
-  const [, , arr] = await Promise.all([
+  await Promise.all([
     (async () => {
       const ids = items.map((i) => i.imdbId).filter((x): x is string => !!x);
       if (ids.length === 0) return;
@@ -347,7 +389,65 @@ export async function getMissingForRow(
         });
       }
     })(),
-    media === 'movie' ? addLetterboxdRatings(items) : Promise.resolve(),
+    media === 'movie'
+      ? addLetterboxdRatings(items, filmPageLimit)
+      : Promise.resolve(),
+  ]);
+  return { at: Date.now(), total: raw.length, items };
+}
+
+/** Cached details, or read them once (parallel callers share the work) */
+async function listDetails(
+  config: CollectionConfig,
+  listUrl: string,
+  media: 'movie' | 'tv',
+  fresh: boolean,
+  filmPageLimit: number
+): Promise<ListDetails> {
+  const key = detailsKey(media, listUrl);
+  const running = detailsJobs.get(key);
+  if (running) return running;
+  if (!fresh) {
+    const cached = readDetails(await detailsFile())[key];
+    if (cached && Date.now() - cached.at < DETAILS_TTL) {
+      // Letterboxd ratings left out last time (limit, errors): fill them in
+      if (
+        media === 'movie' &&
+        cached.items.some(
+          (i) => i.letterboxdUrl && i.letterboxdRating === undefined
+        )
+      ) {
+        await addLetterboxdRatings(cached.items, filmPageLimit);
+        await storeDetails(key, cached);
+      }
+      return cached;
+    }
+  }
+  const job = buildDetails(config, listUrl, media, filmPageLimit)
+    .then(async (details) => {
+      await storeDetails(key, details);
+      return details;
+    })
+    .finally(() => detailsJobs.delete(key));
+  detailsJobs.set(key, job);
+  return job;
+}
+
+/** Titles of the list (default: the row's current one) not in the library */
+export async function getMissingForRow(
+  configId: string,
+  url?: string,
+  fresh = false
+): Promise<ListMissingResult> {
+  const config = findRow(configId);
+  const listUrl =
+    url || (config as { lastRandomUrl?: string }).lastRandomUrl || '';
+  if (!listUrl) throw new Error('The row shows no list yet');
+  const media = rowMedia(config);
+
+  const [details, library, arr] = await Promise.all([
+    listDetails(config, listUrl, media, fresh, MAX_FILM_PAGES),
+    getLibraryTmdbIds(media),
     arrIds(config, media).catch((error) => {
       logger.warn('Could not read Radarr/Sonarr', {
         label: 'Program Missing',
@@ -356,25 +456,74 @@ export async function getMissingForRow(
       return undefined;
     }),
   ]);
-  if (arr) {
-    for (const item of items) {
-      item.inArr =
-        media === 'movie'
-          ? arr.has(item.tmdbId)
-          : !!item.tvdbId && arr.has(item.tvdbId);
-    }
-  }
+  // Library and Radarr/Sonarr change more often than the list: check now
+  const items = details.items
+    .filter((i) => !library.has(i.tmdbId))
+    .map((i) => ({
+      ...i,
+      inArr: !arr
+        ? false
+        : media === 'movie'
+        ? arr.has(i.tmdbId)
+        : !!i.tvdbId && arr.has(i.tvdbId),
+    }));
 
-  const result: ListMissingResult = {
+  return {
     url: listUrl,
     arr: media === 'movie' ? 'radarr' : 'sonarr',
     arrMissing: arr === null,
-    total: raw.length,
-    inLibrary: raw.length - missing.length,
+    total: details.total,
+    inLibrary: details.total - items.length,
     items,
   };
-  resultCache.set(key, { at: Date.now(), result });
-  return result;
+}
+
+// --- Read ahead after a row draws a list -----------------------------------
+
+const prefetchQueue: { configId: string; url: string }[] = [];
+let prefetching = false;
+/** Wait after the sync so the read-ahead doesn't slow it down */
+const PREFETCH_DELAY_MS = 2 * 60 * 1000;
+
+/** Read a row's new list in the background so the dialog opens at once */
+export function prefetchMissing(configId: string, url: string): void {
+  if (!url || prefetchQueue.some((q) => q.url === url)) return;
+  prefetchQueue.push({ configId, url });
+  if (prefetching) return;
+  prefetching = true;
+  setTimeout(async () => {
+    try {
+      while (prefetchQueue.length > 0) {
+        const next = prefetchQueue.shift() as { configId: string; url: string };
+        try {
+          const config = findRow(next.configId);
+          const started = Date.now();
+          const details = await listDetails(
+            config,
+            next.url,
+            rowMedia(config),
+            false,
+            // No one is waiting: read every rating
+            Infinity
+          );
+          logger.debug('Read ahead missing titles', {
+            label: 'Program Missing',
+            url: next.url,
+            missing: details.items.length,
+            ms: Date.now() - started,
+          });
+        } catch (error) {
+          logger.debug('Read ahead failed', {
+            label: 'Program Missing',
+            url: next.url,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    } finally {
+      prefetching = false;
+    }
+  }, PREFETCH_DELAY_MS).unref?.();
 }
 
 /** Add the picked titles of a row's list to Radarr/Sonarr */
