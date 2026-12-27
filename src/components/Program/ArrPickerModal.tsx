@@ -24,6 +24,7 @@ interface MissingResult {
   url: string;
   arr: 'radarr' | 'sonarr';
   arrMissing: boolean;
+  via?: 'seerr' | 'radarr' | 'sonarr';
   total: number;
   inLibrary: number;
   items: MissingItem[];
@@ -109,13 +110,16 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
         added: number;
         already: number;
         failed: string[];
+        via: 'seerr' | 'radarr' | 'sonarr';
       }>(`/api/v1/program/${rowId}/missing`, {
         url: data.url,
         tmdbIds: Array.from(picked),
       });
-      const { added, failed } = r.data;
+      const { added, failed, via } = r.data;
       addToast(
-        `${added} added to ${arrName}` +
+        (via === 'seerr'
+          ? `${added} requested in Seerr`
+          : `${added} added to ${arrName}`) +
           (failed.length ? ` · failed: ${failed.join(', ')}` : ''),
         {
           appearance: failed.length ? 'warning' : 'success',
@@ -124,7 +128,9 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
       );
       if (!failed.length) onClose();
       else {
-        setAddError(`${arrName} refused: ${failed.join(', ')}`);
+        setAddError(
+          `${via === 'seerr' ? 'Seerr' : arrName} refused: ${failed.join(', ')}`
+        );
         setData({
           ...data,
           items: data.items.map((i) =>
@@ -169,9 +175,15 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
           ? 'Loading…'
           : picked.size === 0
           ? 'Select titles'
+          : data.via === 'seerr'
+          ? `Request ${picked.size} in Seerr`
           : `Add ${picked.size} to ${arrName}`
       }
-      okDisabled={adding || picked.size === 0 || !!data?.arrMissing}
+      okDisabled={
+        adding ||
+        picked.size === 0 ||
+        (!!data?.arrMissing && data?.via !== 'seerr')
+      }
       customMaxWidth="sm:max-w-3xl"
     >
       {error ? (
@@ -180,7 +192,7 @@ const ArrPickerModal = ({ rowId, list, onClose }: ArrPickerModalProps) => {
         <div className="py-8 text-center text-sm text-gray-400">
           Reading the list and ratings…
         </div>
-      ) : data.arrMissing ? (
+      ) : data.arrMissing && data.via !== 'seerr' ? (
         <div className="text-sm text-gray-400">
           No {arrName} server is set up in Settings.
         </div>

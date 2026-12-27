@@ -41,6 +41,8 @@ export interface ListMissingResult {
   arr: 'radarr' | 'sonarr';
   /** No Radarr/Sonarr server is set up */
   arrMissing: boolean;
+  /** Picked titles are requested in Seerr when it is set up */
+  via: 'seerr' | 'radarr' | 'sonarr';
   total: number;
   inLibrary: number;
   items: ListMissingItem[];
@@ -476,6 +478,12 @@ export async function getMissingForRow(
     url: listUrl,
     arr: media === 'movie' ? 'radarr' : 'sonarr',
     arrMissing: arr === null,
+    via:
+      getSettings().overseerr?.hostname && getSettings().overseerr?.apiKey
+        ? 'seerr'
+        : media === 'movie'
+        ? 'radarr'
+        : 'sonarr',
     total: details.total,
     inLibrary: details.total - items.length,
     items,
@@ -582,17 +590,89 @@ async function checkArrSetup(
   }
 }
 
+interface AddResult {
+  added: number;
+  already: number;
+  failed: string[];
+  /** Where the titles went */
+  via: 'seerr' | 'radarr' | 'sonarr';
+}
+
+/**
+ * Request the titles in Seerr as its admin (the owner): approved at once,
+ * Seerr picks the Radarr/Sonarr server, profile and folder
+ */
+async function requestViaSeerr(
+  config: CollectionConfig,
+  media: 'movie' | 'tv',
+  picked: ListMissingItem[]
+): Promise<AddResult> {
+  const { default: OverseerrAPI } = await import('@server/api/overseerr');
+  const api = new OverseerrAPI(getSettings().overseerr);
+  const admin = await api.getAdminUser();
+  const userId = admin?.id ?? 1;
+  let added = 0;
+  let already = 0;
+  const failed: string[] = [];
+  for (const item of picked) {
+    if (item.inArr) {
+      already++;
+      continue;
+    }
+    try {
+      await api.createRequest({
+        mediaId: item.tmdbId,
+        mediaType: media,
+        tvdbId: item.tvdbId,
+        seasons: media === 'tv' ? 'all' : undefined,
+        userId,
+      });
+      item.inArr = true;
+      added++;
+      logger.info(`Requested ${item.title} in Seerr from the Program page`, {
+        label: 'Program Missing',
+        collection: config.name,
+        tmdbId: item.tmdbId,
+      });
+    } catch (error) {
+      const e = error as {
+        message?: string;
+        response?: { status?: number; data?: { message?: string } };
+      };
+      const message = e.response?.data?.message ?? e.message ?? String(error);
+      // 409: already requested or available
+      if (e.response?.status === 409 || /already/i.test(message)) {
+        item.inArr = true;
+        already++;
+      } else {
+        failed.push(item.title);
+        logger.warn(`Could not request ${item.title} in Seerr`, {
+          label: 'Program Missing',
+          collection: config.name,
+          status: e.response?.status,
+          error: message,
+        });
+      }
+    }
+  }
+  return { added, already, failed, via: 'seerr' };
+}
+
 /** Add the picked titles of a row's list to Radarr/Sonarr */
 export async function addMissingForRow(
   configId: string,
   url: string,
   tmdbIds: number[]
-): Promise<{ added: number; already: number; failed: string[] }> {
+): Promise<AddResult> {
   const config = findRow(configId);
   const media = rowMedia(config);
   const known = await getMissingForRow(configId, url);
   const wanted = new Set(tmdbIds);
   const picked = known.items.filter((i) => wanted.has(i.tmdbId));
+  const seerr = getSettings().overseerr;
+  if (seerr?.hostname && seerr?.apiKey) {
+    return requestViaSeerr(config, media, picked);
+  }
   if (picked.some((i) => !i.inArr)) await checkArrSetup(config, media);
   const { directDownloadService } = await import(
     '@server/lib/collections/services/DirectDownloadService'
@@ -653,5 +733,5 @@ export async function addMissingForRow(
       }
     }
   }
-  return { added, already, failed };
+  return { added, already, failed, via: known.arr };
 }
