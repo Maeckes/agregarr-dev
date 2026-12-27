@@ -8,7 +8,9 @@ import {
   ArrowPathRoundedSquareIcon,
   CalendarDaysIcon,
   ChartBarIcon,
+  ChevronDownIcon,
   CogIcon,
+  EllipsisHorizontalIcon,
   HomeIcon,
   PhotoIcon,
   QueueListIcon,
@@ -18,7 +20,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { Fragment, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { defineMessages, useIntl } from 'react-intl';
 
 export const menuMessages = defineMessages({
@@ -31,6 +33,7 @@ export const menuMessages = defineMessages({
   program: 'Program',
   posters: 'Posters',
   settings: 'Settings',
+  more: 'More',
 });
 
 interface SidebarProps {
@@ -54,7 +57,24 @@ interface SidebarLinkProps {
   dataTestId?: string;
 }
 
-const SidebarLinks: SidebarLinkProps[] = [
+const MainLinks: SidebarLinkProps[] = [
+  {
+    href: '/program',
+    messagesKey: 'program',
+    svgIcon: <CalendarDaysIcon className="mr-3 h-6 w-6" />,
+    activeRegExp: /^\/program/,
+    dataTestId: 'sidebar-menu-program',
+  },
+  {
+    href: '/settings',
+    messagesKey: 'settings',
+    svgIcon: <CogIcon className="mr-3 h-6 w-6" />,
+    activeRegExp: /^\/settings/,
+    dataTestId: 'sidebar-menu-settings',
+  },
+];
+
+const MoreLinks: SidebarLinkProps[] = [
   {
     href: '/dashboard',
     messagesKey: 'dashboard',
@@ -63,10 +83,10 @@ const SidebarLinks: SidebarLinkProps[] = [
     dataTestId: 'sidebar-menu-dashboard',
   },
   {
-    href: '/',
+    href: '/home',
     messagesKey: 'home',
     svgIcon: <HomeIcon className="mr-3 h-6 w-6" />,
-    activeRegExp: /^\/$/,
+    activeRegExp: /^\/home$/,
     dataTestId: 'sidebar-menu-home',
   },
   {
@@ -98,25 +118,11 @@ const SidebarLinks: SidebarLinkProps[] = [
     dataTestId: 'sidebar-menu-rotation',
   },
   {
-    href: '/program',
-    messagesKey: 'program',
-    svgIcon: <CalendarDaysIcon className="mr-3 h-6 w-6" />,
-    activeRegExp: /^\/program/,
-    dataTestId: 'sidebar-menu-program',
-  },
-  {
     href: '/posters',
     messagesKey: 'posters',
     svgIcon: <PhotoIcon className="mr-3 h-6 w-6" />,
     activeRegExp: /^\/posters/,
     dataTestId: 'sidebar-menu-posters',
-  },
-  {
-    href: '/settings',
-    messagesKey: 'settings',
-    svgIcon: <CogIcon className="mr-3 h-6 w-6" />,
-    activeRegExp: /^\/settings/,
-    dataTestId: 'sidebar-menu-settings',
   },
 ];
 
@@ -130,6 +136,113 @@ const Sidebar = ({
   const intl = useIntl();
   useUser(); // hasPermission removed - not used in simplified sidebar
   useClickOutside(navRef, () => setClosed());
+
+  // Program is the main page; the rest of the app stays one click away
+  // under "More" so the menu only shows what is used day to day.
+  const onMoreRoute = MoreLinks.some((link) =>
+    router.pathname.match(link.activeRegExp)
+  );
+  const [moreOpen, setMoreOpen] = useState(onMoreRoute);
+  useEffect(() => {
+    if (onMoreRoute) {
+      setMoreOpen(true);
+    }
+  }, [onMoreRoute]);
+
+  const renderMobileLink = (sidebarLink: SidebarLinkProps) => (
+    <Link
+      key={`mobile-${sidebarLink.messagesKey}`}
+      href={sidebarLink.href}
+      as={sidebarLink.as}
+      legacyBehavior
+    >
+      <a
+        onClick={() =>
+          isFirstTimeSetup && sidebarLink.messagesKey !== 'settings'
+            ? undefined
+            : setClosed()
+        }
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            !(isFirstTimeSetup && sidebarLink.messagesKey !== 'settings')
+          ) {
+            setClosed();
+          }
+        }}
+        role="button"
+        tabIndex={
+          isFirstTimeSetup && sidebarLink.messagesKey !== 'settings' ? -1 : 0
+        }
+        className={`flex items-center rounded-md px-2 py-2 text-base font-medium leading-6 transition duration-150 ease-in-out focus:outline-none ${
+          isFirstTimeSetup && sidebarLink.messagesKey !== 'settings'
+            ? 'pointer-events-none cursor-not-allowed text-gray-600 opacity-50'
+            : isFirstTimeSetup && sidebarLink.messagesKey === 'settings'
+            ? 'text-gray-400 opacity-60 hover:bg-stone-700 focus:bg-stone-700'
+            : router.pathname.match(sidebarLink.activeRegExp)
+            ? 'bg-gradient-to-br from-orange-500 to-orange-500 text-white hover:from-orange-400 hover:to-orange-400'
+            : 'text-white hover:bg-stone-700 focus:bg-stone-700'
+        }`}
+        data-testid={`${sidebarLink.dataTestId}-mobile`}
+      >
+        {sidebarLink.svgIcon}
+        {intl.formatMessage(menuMessages[sidebarLink.messagesKey])}
+      </a>
+    </Link>
+  );
+
+  const renderDesktopLink = (sidebarLink: SidebarLinkProps) => (
+    <Link
+      key={`desktop-${sidebarLink.messagesKey}`}
+      href={sidebarLink.href}
+      as={sidebarLink.as}
+      legacyBehavior
+    >
+      <a
+        tabIndex={
+          isFirstTimeSetup && sidebarLink.messagesKey !== 'settings' ? -1 : 0
+        }
+        className={`group flex items-center rounded-md px-2 py-2 text-lg font-medium leading-6 transition duration-150 ease-in-out focus:outline-none ${
+          isFirstTimeSetup && sidebarLink.messagesKey !== 'settings'
+            ? 'pointer-events-none cursor-not-allowed text-gray-600 opacity-50'
+            : isFirstTimeSetup && sidebarLink.messagesKey === 'settings'
+            ? 'text-gray-400 opacity-60 hover:bg-stone-700 focus:bg-stone-700'
+            : router.pathname.match(sidebarLink.activeRegExp)
+            ? 'bg-gradient-to-br from-orange-500 to-orange-500 text-white hover:from-orange-400 hover:to-orange-400'
+            : 'text-white hover:bg-stone-700 focus:bg-stone-700'
+        }`}
+        data-testid={sidebarLink.dataTestId}
+      >
+        {sidebarLink.svgIcon}
+        {intl.formatMessage(menuMessages[sidebarLink.messagesKey])}
+      </a>
+    </Link>
+  );
+
+  const navLinks = (render: (link: SidebarLinkProps) => React.ReactNode) => (
+    <>
+      {MainLinks.map(render)}
+      <button
+        type="button"
+        onClick={() => setMoreOpen((open) => !open)}
+        aria-expanded={moreOpen}
+        disabled={isFirstTimeSetup}
+        className={`flex w-full items-center rounded-md px-2 py-2 text-base font-medium leading-6 text-gray-400 transition duration-150 ease-in-out hover:bg-stone-700 hover:text-white focus:outline-none ${
+          isFirstTimeSetup ? 'pointer-events-none opacity-50' : ''
+        }`}
+        data-testid="sidebar-menu-more"
+      >
+        <EllipsisHorizontalIcon className="mr-3 h-6 w-6" />
+        {intl.formatMessage(menuMessages.more)}
+        <ChevronDownIcon
+          className={`ml-auto h-5 w-5 transition-transform ${
+            moreOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {moreOpen && MoreLinks.map(render)}
+    </>
+  );
 
   return (
     <>
@@ -175,68 +288,13 @@ const Sidebar = ({
                   >
                     <div className="flex flex-shrink-0 items-center px-2">
                       <span className="px-4 text-xl text-gray-50">
-                        <a href="/">
+                        <a href="/program">
                           <img src="/logo_full.svg" alt="Logo" />
                         </a>
                       </span>
                     </div>
                     <nav className="mt-16 flex-1 space-y-4 px-4">
-                      {SidebarLinks.map((sidebarLink) => {
-                        return (
-                          <Link
-                            key={`mobile-${sidebarLink.messagesKey}`}
-                            href={sidebarLink.href}
-                            as={sidebarLink.as}
-                            legacyBehavior
-                          >
-                            <a
-                              onClick={() =>
-                                isFirstTimeSetup &&
-                                sidebarLink.messagesKey !== 'settings'
-                                  ? undefined
-                                  : setClosed()
-                              }
-                              onKeyDown={(e) => {
-                                if (
-                                  e.key === 'Enter' &&
-                                  !(
-                                    isFirstTimeSetup &&
-                                    sidebarLink.messagesKey !== 'settings'
-                                  )
-                                ) {
-                                  setClosed();
-                                }
-                              }}
-                              role="button"
-                              tabIndex={
-                                isFirstTimeSetup &&
-                                sidebarLink.messagesKey !== 'settings'
-                                  ? -1
-                                  : 0
-                              }
-                              className={`flex items-center rounded-md px-2 py-2 text-base font-medium leading-6 transition duration-150 ease-in-out focus:outline-none ${
-                                isFirstTimeSetup &&
-                                sidebarLink.messagesKey !== 'settings'
-                                  ? 'pointer-events-none cursor-not-allowed text-gray-600 opacity-50'
-                                  : isFirstTimeSetup &&
-                                    sidebarLink.messagesKey === 'settings'
-                                  ? 'text-gray-400 opacity-60 hover:bg-stone-700 focus:bg-stone-700'
-                                  : router.pathname.match(
-                                      sidebarLink.activeRegExp
-                                    )
-                                  ? 'bg-gradient-to-br from-orange-500 to-orange-500 text-white hover:from-orange-400 hover:to-orange-400'
-                                  : 'text-white hover:bg-stone-700 focus:bg-stone-700'
-                              }`}
-                              data-testid={`${sidebarLink.dataTestId}-mobile`}
-                            >
-                              {sidebarLink.svgIcon}
-                              {intl.formatMessage(
-                                menuMessages[sidebarLink.messagesKey]
-                              )}
-                            </a>
-                          </Link>
-                        );
-                      })}
+                      {navLinks(renderMobileLink)}
                     </nav>
                     <div className="px-2">
                       <VersionStatus
@@ -262,48 +320,13 @@ const Sidebar = ({
             <div className="flex flex-1 flex-col overflow-y-auto pb-4 pt-8">
               <div className="flex flex-shrink-0 items-center">
                 <span className="px-4 text-2xl text-gray-50">
-                  <a href="/">
+                  <a href="/program">
                     <img src="/logo_full.svg" alt="Logo" />
                   </a>
                 </span>
               </div>
               <nav className="mt-16 flex-1 space-y-4 px-4">
-                {SidebarLinks.map((sidebarLink) => {
-                  return (
-                    <Link
-                      key={`desktop-${sidebarLink.messagesKey}`}
-                      href={sidebarLink.href}
-                      as={sidebarLink.as}
-                      legacyBehavior
-                    >
-                      <a
-                        tabIndex={
-                          isFirstTimeSetup &&
-                          sidebarLink.messagesKey !== 'settings'
-                            ? -1
-                            : 0
-                        }
-                        className={`group flex items-center rounded-md px-2 py-2 text-lg font-medium leading-6 transition duration-150 ease-in-out focus:outline-none ${
-                          isFirstTimeSetup &&
-                          sidebarLink.messagesKey !== 'settings'
-                            ? 'pointer-events-none cursor-not-allowed text-gray-600 opacity-50'
-                            : isFirstTimeSetup &&
-                              sidebarLink.messagesKey === 'settings'
-                            ? 'text-gray-400 opacity-60 hover:bg-stone-700 focus:bg-stone-700'
-                            : router.pathname.match(sidebarLink.activeRegExp)
-                            ? 'bg-gradient-to-br from-orange-500 to-orange-500 text-white hover:from-orange-400 hover:to-orange-400'
-                            : 'text-white hover:bg-stone-700 focus:bg-stone-700'
-                        }`}
-                        data-testid={sidebarLink.dataTestId}
-                      >
-                        {sidebarLink.svgIcon}
-                        {intl.formatMessage(
-                          menuMessages[sidebarLink.messagesKey]
-                        )}
-                      </a>
-                    </Link>
-                  );
-                })}
+                {navLinks(renderDesktopLink)}
               </nav>
               <div className="px-2">
                 <VersionStatus isFirstTimeSetup={isFirstTimeSetup} />

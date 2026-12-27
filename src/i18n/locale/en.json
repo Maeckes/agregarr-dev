@@ -900,6 +900,7 @@
   "components.Layout.Sidebar.dashboard": "Dashboard",
   "components.Layout.Sidebar.home": "Home",
   "components.Layout.Sidebar.library": "Library",
+  "components.Layout.Sidebar.more": "More",
   "components.Layout.Sidebar.posters": "Posters",
   "components.Layout.Sidebar.program": "Program",
   "components.Layout.Sidebar.recommended": "Recommended",
