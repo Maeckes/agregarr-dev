@@ -8,6 +8,7 @@ import { getRepository } from '@server/datasource';
 import { OverlayLibraryConfig } from '@server/entity/OverlayLibraryConfig';
 import { OverlayTemplate } from '@server/entity/OverlayTemplate';
 import { getAdminUser } from '@server/lib/collections/core/CollectionUtilities';
+import { removedFromPlexWhenInactive } from '@server/lib/collections/program/schedule';
 import { CloudflareSolver } from '@server/lib/collections/utils/CloudflareSolver';
 import { LetterboxdHttpClient } from '@server/lib/collections/utils/LetterboxdHttpClient';
 import { probeSeerrIgnorePatterns } from '@server/lib/placeholders/seerrIgnorePatterns';
@@ -553,11 +554,7 @@ export const orphanedCollectionKeysCheck: HealthCheck = {
     const entries: KeyEntry[] = [];
     for (const config of configs) {
       if (config.missing) continue;
-      if (
-        !config.isActive &&
-        config.timeRestriction?.removeFromPlexWhenInactive
-      )
-        continue;
+      if (!config.isActive && removedFromPlexWhenInactive(config)) continue;
       if (config.collectionRatingKey) {
         entries.push({
           key: String(config.collectionRatingKey),

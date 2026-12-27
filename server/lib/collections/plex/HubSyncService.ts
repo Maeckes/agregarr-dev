@@ -9,6 +9,7 @@ import {
   normalizeSortTitleArticle,
 } from '@server/lib/collections/core/CollectionUtilities';
 import { clearRemovedCustomArtwork } from '@server/lib/collections/plex/customArtworkCleanup';
+import { removedFromPlexWhenInactive } from '@server/lib/collections/program/schedule';
 import { TimeRestrictionUtils } from '@server/lib/collections/utils/TimeRestrictionUtils';
 import type { CollectionItemWithPoster } from '@server/lib/posterGeneration';
 import type {
@@ -100,8 +101,7 @@ export class HubSyncService {
 
       // Process collection configs that have rating keys and are not removed from Plex when inactive
       const activeCollectionConfigs = collectionConfigs.filter(
-        (config) =>
-          config.isActive || !config.timeRestriction?.removeFromPlexWhenInactive
+        (config) => config.isActive || !removedFromPlexWhenInactive(config)
       );
 
       if (activeCollectionConfigs.length > 0) {
@@ -166,8 +166,7 @@ export class HubSyncService {
 
       // Step 3: Filter out inactive items with removeFromPlexWhenInactive (already processed by syncHubVisibility)
       const activeCollectionConfigs = collectionConfigs.filter(
-        (config) =>
-          config.isActive || !config.timeRestriction?.removeFromPlexWhenInactive
+        (config) => config.isActive || !removedFromPlexWhenInactive(config)
       );
       const activeHubConfigs = hubConfigs.filter(
         (config) =>
@@ -2158,7 +2157,7 @@ export class HubSyncService {
         // Inactive collections: check time restriction settings
         const timeRestriction = collectionConfig.timeRestriction;
 
-        if (timeRestriction?.removeFromPlexWhenInactive) {
+        if (removedFromPlexWhenInactive(collectionConfig)) {
           // Remove entirely when inactive = DELETE from hub management
           return false;
         } else {

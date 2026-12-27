@@ -7,6 +7,7 @@ import {
   listInSeason,
   localDay,
   parseListWhen,
+  removedFromPlexWhenInactive,
   resolveActiveTheme,
   resolveDaySpec,
   rotationPeriod,
@@ -131,6 +132,41 @@ describe('isProgramOffAir', () => {
       isProgramOffAir({ ...christmasOnly, randomTheme: 'cozy' }, july)
     ).toBe(false);
     expect(isProgramOffAir({ subtype: 'random' }, july)).toBe(false);
+  });
+});
+
+describe('removedFromPlexWhenInactive', () => {
+  const christmasOnly = {
+    subtype: 'random',
+    program: {
+      events: [{ name: 'Xmas', start: '19-12', end: '26-12', theme: 'xmas' }],
+    },
+  };
+  it('counts event-only rows between events as removed', () => {
+    expect(
+      removedFromPlexWhenInactive(
+        christmasOnly,
+        new Date('2026-12-27T12:00:00')
+      )
+    ).toBe(true);
+    expect(
+      removedFromPlexWhenInactive(
+        christmasOnly,
+        new Date('2026-12-20T12:00:00')
+      )
+    ).toBe(false);
+  });
+  it('follows the time restriction flag otherwise', () => {
+    const july = new Date('2026-07-01T12:00:00');
+    expect(
+      removedFromPlexWhenInactive(
+        { timeRestriction: { removeFromPlexWhenInactive: true } },
+        july
+      )
+    ).toBe(true);
+    expect(removedFromPlexWhenInactive({ subtype: 'random' }, july)).toBe(
+      false
+    );
   });
 });
 
