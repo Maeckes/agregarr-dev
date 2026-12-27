@@ -1205,6 +1205,43 @@ class Settings {
   }
 
   /**
+   * Turn off auto-generated collection covers once. Rows are watched from
+   * Plex Home, where collection covers never show, and each cover costs
+   * several seconds per redraw. Can be turned back on per collection.
+   */
+  public migrateDisableAutoPosters(): void {
+    const migrationId = 'disable-auto-posters';
+
+    if (!this.data.completedMigrations) {
+      this.data.completedMigrations = [];
+    }
+
+    if (this.data.completedMigrations.includes(migrationId)) {
+      return;
+    }
+
+    let changed = 0;
+    this.data.plex.collectionConfigs = (
+      this.data.plex.collectionConfigs ?? []
+    ).map((config) => {
+      if (config.autoPoster === false) {
+        return config;
+      }
+      changed++;
+      return { ...config, autoPoster: false };
+    });
+
+    if (changed > 0) {
+      logger.info(`Turned off auto posters for ${changed} collection(s)`, {
+        label: 'Settings Migration',
+      });
+    }
+
+    this.data.completedMigrations.push(migrationId);
+    this.save();
+  }
+
+  /**
    * Migrate the single flareSolverrUrl setting to the cloudflareSolvers priority list
    */
   public migrateFlareSolverrUrlToSolverList(): void {

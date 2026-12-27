@@ -87,6 +87,9 @@ app
     // Migrate single FlareSolverr URL to the cloudflareSolvers priority list
     settings.migrateFlareSolverrUrlToSolverList();
 
+    // Fork: auto-generated collection covers off (not shown on Plex Home)
+    settings.migrateDisableAutoPosters();
+
     try {
       const existing = await getRepository(User).find({
         select: { id: true, plexId: true },

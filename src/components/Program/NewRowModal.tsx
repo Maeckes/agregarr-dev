@@ -73,6 +73,8 @@ const NewRowModal = ({ event, onClose, onCreated }: NewRowModalProps) => {
             template: title || 'DYNAMIC_RANDOM_TITLE',
             name: title || 'Random list',
             maxItems: 100,
+            // Collection covers only show under Library > Collections
+            autoPoster: false,
             visibilityConfig: {
               usersHome: true,
               serverOwnerHome: true,
