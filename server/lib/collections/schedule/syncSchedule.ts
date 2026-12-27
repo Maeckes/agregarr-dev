@@ -278,6 +278,16 @@ const withAnchor = (
   return out;
 };
 
+/** Length of one cycle, or null for yearly and longer cycles */
+const cycleMs = (spec: ScheduleSpec): number | null => {
+  if (spec.kind === 'ms') return spec.everyMs;
+  if (spec.kind === 'days') return spec.step * 86_400_000;
+  if (spec.kind === 'months' && spec.step < 12) {
+    return spec.step * 28 * 86_400_000;
+  }
+  return null;
+};
+
 export const reconcileSchedule = (
   prev: CustomSyncSchedule | undefined,
   merged: CustomSyncSchedule,
@@ -328,18 +338,30 @@ export const reconcileSchedule = (
       pc.mo + 1 === Number(mm) &&
       pc.h === t.h &&
       pc.mi === t.mi;
+    let anchor = keep
+      ? prev?.anchorAt
+      : resolveDateAnchor(
+          merged.startDate as string,
+          merged.startTime as string,
+          now,
+          dateMode
+        );
+    // A start date that passed less than one cycle ago (a weekly schedule
+    // from today 09:00, saved at 20:00) continues that cycle instead of
+    // waiting for the date to come round next year
+    const cycle = cycleMs(spec);
+    if (!keep && dateMode === 'future' && cycle !== null) {
+      const past = resolveDateAnchor(
+        merged.startDate as string,
+        merged.startTime as string,
+        now,
+        'past'
+      );
+      const pastAt = anchorInstant(past);
+      if (pastAt && now.getTime() - pastAt.getTime() < cycle) anchor = past;
+    }
     return {
-      schedule: withAnchor(
-        merged,
-        keep
-          ? prev?.anchorAt
-          : resolveDateAnchor(
-              merged.startDate as string,
-              merged.startTime as string,
-              now,
-              dateMode
-            )
-      ),
+      schedule: withAnchor(merged, anchor),
       immediate: false,
     };
   }

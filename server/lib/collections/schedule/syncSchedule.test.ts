@@ -837,3 +837,59 @@ describe('past-mode date repair (upgrade and import)', () => {
     );
   });
 });
+
+describe('dated schedule saved after its start time', () => {
+  const evening = new Date(2026, 11, 13, 20, 0);
+
+  it('a weekly cycle from this morning continues next week', () => {
+    const r = reconcileSchedule(
+      undefined,
+      {
+        enabled: true,
+        scheduleType: 'preset',
+        preset: '1w',
+        startNow: false,
+        startDate: '13-12',
+        startTime: '09:00',
+      } as never,
+      evening
+    );
+    expect(r.schedule.anchorAt).toBe('2026-12-13T09:00');
+    const spec = toSpec(r.schedule);
+    expect(
+      nextRunAfter(spec as never, r.schedule.anchorAt as string, evening)
+    ).toEqual(new Date(2026, 11, 20, 9, 0));
+  });
+
+  it('a date more than one cycle ago still waits for next year', () => {
+    const r = reconcileSchedule(
+      undefined,
+      {
+        enabled: true,
+        scheduleType: 'preset',
+        preset: '1w',
+        startNow: false,
+        startDate: '01-12',
+        startTime: '09:00',
+      } as never,
+      evening
+    );
+    expect(r.schedule.anchorAt).toBe('2027-12-01T09:00');
+  });
+
+  it('a yearly schedule keeps waiting for the date', () => {
+    const r = reconcileSchedule(
+      undefined,
+      {
+        enabled: true,
+        scheduleType: 'preset',
+        preset: '1y',
+        startNow: false,
+        startDate: '13-12',
+        startTime: '09:00',
+      } as never,
+      evening
+    );
+    expect(r.schedule.anchorAt).toBe('2027-12-13T09:00');
+  });
+});
