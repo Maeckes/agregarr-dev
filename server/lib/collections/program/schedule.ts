@@ -261,6 +261,26 @@ export function isProgramOffAir(
 }
 
 /**
+ * Whether a collection is deleted from Plex while inactive: the time
+ * restriction says so, or it is an event-only program row between events.
+ * Such collections must not be promoted or reported missing while off air.
+ */
+export function removedFromPlexWhenInactive(
+  config: {
+    subtype?: string;
+    randomTheme?: string;
+    program?: CollectionProgram;
+    timeRestriction?: { removeFromPlexWhenInactive?: boolean };
+  },
+  now: Date = new Date()
+): boolean {
+  return (
+    !!config.timeRestriction?.removeFromPlexWhenInactive ||
+    isProgramOffAir(config, now)
+  );
+}
+
+/**
  * Display label of the active theme for "{theme}" in collection titles:
  * the event name during an event, otherwise the first tag in title case
  * ("sci-fi" -> "Sci-Fi", "rom com" -> "Rom Com").

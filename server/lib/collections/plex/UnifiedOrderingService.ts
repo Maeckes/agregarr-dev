@@ -1,5 +1,6 @@
 import type PlexAPI from '@server/api/plexapi';
 import { extractErrorMessage } from '@server/lib/collections/core/CollectionUtilities';
+import { removedFromPlexWhenInactive } from '@server/lib/collections/program/schedule';
 import type {
   CollectionConfig,
   PlexHubConfig,
@@ -37,7 +38,7 @@ function shouldCollectionBePromotedToHub(
     } else {
       // Inactive collections: check time restriction settings
       const timeRestriction = collectionConfig.timeRestriction;
-      if (timeRestriction?.removeFromPlexWhenInactive) {
+      if (removedFromPlexWhenInactive(collectionConfig)) {
         // Remove entirely when inactive = DELETE from hub management
         return false;
       } else {

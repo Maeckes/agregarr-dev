@@ -1,6 +1,7 @@
 import type PlexAPI from '@server/api/plexapi';
 import type { PlexLibrary } from '@server/api/plexapi';
 import type { PlexCollection } from '@server/lib/collections/core/types';
+import { removedFromPlexWhenInactive } from '@server/lib/collections/program/schedule';
 import {
   categorizeDiscoveredItem,
   createHubConfigFromDiscovery,
@@ -537,7 +538,7 @@ export class DiscoveryService {
     for (const config of collectionConfigs) {
       // Skip missing item check if collection is inactive AND set to be removed from Plex when inactive
       const shouldSkipMissingCheck =
-        !config.isActive && config.timeRestriction?.removeFromPlexWhenInactive;
+        !config.isActive && removedFromPlexWhenInactive(config);
 
       if (!shouldSkipMissingCheck) {
         // Use enhanced matching that checks both ratingKey and label fallback
@@ -2045,7 +2046,7 @@ export class DiscoveryService {
     } else {
       // Inactive collections: check time restriction settings
       const timeRestriction = config.timeRestriction;
-      if (timeRestriction?.removeFromPlexWhenInactive) {
+      if (removedFromPlexWhenInactive(config)) {
         // Remove entirely when inactive = should NOT be promoted
         return false;
       } else {
