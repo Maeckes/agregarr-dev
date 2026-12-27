@@ -266,6 +266,63 @@ async function addLetterboxdRatings(
   }
 }
 
+// --- Ratings from MDBList (one request per 200 titles) ----------------------
+
+interface MdbListRating {
+  source: string;
+  value: number | null;
+  score: number | null;
+  votes: number | null;
+}
+
+/**
+ * IMDb and Letterboxd ratings in batches from MDBList (needs its API key).
+ * Letterboxd's "score" is 0-100 (the batch "value" is 0-10, not stars).
+ */
+async function addMdbListRatings(
+  items: ListMissingItem[],
+  media: 'movie' | 'tv'
+): Promise<void> {
+  const apiKey = getSettings().mdblist?.apiKey;
+  if (!apiKey || items.length === 0) return;
+  const { default: axios } = await import('axios');
+  const byTmdb = new Map(items.map((i) => [i.tmdbId, i]));
+  const ids = Array.from(byTmdb.keys());
+  for (let i = 0; i < ids.length; i += 200) {
+    try {
+      const { data } = await axios.post<
+        { ids?: { tmdb?: number }; ratings?: MdbListRating[] }[]
+      >(
+        `https://api.mdblist.com/tmdb/${media === 'tv' ? 'show' : 'movie'}`,
+        { ids: ids.slice(i, i + 200) },
+        { params: { apikey: apiKey }, timeout: 30000 }
+      );
+      for (const entry of Array.isArray(data) ? data : []) {
+        const item = entry.ids?.tmdb ? byTmdb.get(entry.ids.tmdb) : undefined;
+        if (!item) continue;
+        const rating = (source: string) =>
+          entry.ratings?.find((r) => r.source === source);
+        const lb = rating('letterboxd');
+        if (media === 'movie' && lb) {
+          item.letterboxdRating =
+            lb.score != null ? Math.round(lb.score * 5) / 100 : null;
+        }
+        const imdb = rating('imdb');
+        if (imdb?.value != null && item.imdbRating == null) {
+          item.imdbRating = imdb.value;
+          item.imdbVotes = imdb.votes;
+        }
+      }
+    } catch (error) {
+      logger.debug('MDBList ratings failed', {
+        label: 'Program Missing',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+  }
+}
+
 // --- Radarr / Sonarr ------------------------------------------------------
 
 async function arrIds(
@@ -422,7 +479,8 @@ async function buildDetails(
     })(),
     Promise.resolve(),
   ]);
-  // After IMDb: the best rated titles get a Letterboxd rating first
+  // Letterboxd ratings from MDBList; film pages only for titles it lacks
+  await addMdbListRatings(items, media);
   if (media === 'movie') await addLetterboxdRatings(items, filmPageLimit);
   return { at: Date.now(), total: raw.length, items };
 }
