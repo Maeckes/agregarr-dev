@@ -237,6 +237,11 @@ export class RandomListManager {
     return data;
   }
 
+  /** A file in the random-lists folder (null before initialize) */
+  public static dataFile(name: string): string | null {
+    return this.configDir ? path.join(this.configDir, name) : null;
+  }
+
   public static initialize(configDirectory: string): void {
     this.configDir = path.join(configDirectory, 'random-lists');
 

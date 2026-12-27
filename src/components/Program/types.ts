@@ -19,6 +19,7 @@ export interface ProgramCollection {
   type: string;
   libraryName?: string;
   libraryId?: string | string[];
+  media?: 'movie' | 'tv';
   randomTheme: string;
   program: CollectionProgramConfig;
   eventOnly: boolean;

@@ -1,3 +1,4 @@
+import ArrPickerModal from '@app/components/Program/ArrPickerModal';
 import RowEditor from '@app/components/Program/RowEditor';
 import { tagLabel } from '@app/components/Program/TagPicker';
 import type { ProgramCollection } from '@app/components/Program/types';
@@ -12,6 +13,7 @@ import {
   segmentOn,
 } from '@app/components/Program/types';
 import {
+  ArrowDownTrayIcon,
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   HandThumbUpIcon,
@@ -58,6 +60,11 @@ const RowsView = ({
   const { addToast } = useToasts();
   const [refreshing, setRefreshing] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
+  const [picker, setPicker] = useState<{
+    rowId: string;
+    url: string;
+    title?: string;
+  } | null>(null);
 
   const tagCounts = new Map<string, number>();
   for (const c of collections.filter((x) => !only || only(x))) {
@@ -252,6 +259,13 @@ const RowsView = ({
 
   return (
     <div className="space-y-5">
+      {picker && (
+        <ArrPickerModal
+          rowId={picker.rowId}
+          list={{ url: picker.url, title: picker.title }}
+          onClose={() => setPicker(null)}
+        />
+      )}
       {filters.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {chip(null, 'All')}
@@ -458,6 +472,25 @@ const RowsView = ({
                         ) : (
                           <StarIcon className="h-4 w-4" />
                         )}
+                      </button>
+                    )}
+                    {c.current?.url && (
+                      <button
+                        type="button"
+                        title={`Add missing titles to ${
+                          c.media === 'tv' ? 'Sonarr' : 'Radarr'
+                        }`}
+                        onClick={() =>
+                          c.current &&
+                          setPicker({
+                            rowId: c.id,
+                            url: c.current.url,
+                            title: c.current.title,
+                          })
+                        }
+                        className="rounded p-2 text-gray-400 hover:bg-stone-700 hover:text-white"
+                      >
+                        <ArrowDownTrayIcon className="h-4 w-4" />
                       </button>
                     )}
                     {c.current?.url && (

@@ -239,7 +239,7 @@ export class DirectDownloadService {
   /**
    * Add a movie directly to Radarr
    */
-  private async addMovieToRadarr(
+  public async addMovieToRadarr(
     item: MissingItem,
     config: CollectionConfig,
     source:
@@ -342,7 +342,7 @@ export class DirectDownloadService {
   /**
    * Add a TV series directly to Sonarr
    */
-  private async addSeriesToSonarr(
+  public async addSeriesToSonarr(
     item: MissingItem,
     config: CollectionConfig,
     maxSeasons: number,

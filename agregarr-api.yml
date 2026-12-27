@@ -9640,6 +9640,64 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /program/{id}/missing:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Titles of a random collection's list that are not in Plex, with ratings
+      tags:
+        - collections
+      parameters:
+        - in: query
+          name: url
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: fresh
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      summary: Add picked titles of the list to Radarr or Sonarr
+      tags:
+        - collections
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - url
+                - tmdbIds
+              properties:
+                url:
+                  type: string
+                tmdbIds:
+                  type: array
+                  items:
+                    type: number
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /program/{id}/found:
     parameters:
       - in: path

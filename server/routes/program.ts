@@ -31,6 +31,8 @@ import { Router } from 'express';
  *   PUT  /program/lists      { url, tags?, blocked?, title? }
  *   GET  /program/:id/found  lists found for the theme tags (?tags=)
  *   GET  /program/:id/search lists matching ?q= for the row's source
+ *   GET  /program/:id/missing titles of the current list (?url=) not in Plex
+ *   POST /program/:id/missing { url, tmdbIds } add them to Radarr/Sonarr
  *
  * The JSON is meant to be edited by hand or generated (e.g. by an AI) and
  * sent back with PUT.
@@ -301,6 +303,11 @@ function summary(c: ConfigLike) {
     type: c.type,
     libraryName: c.libraryName,
     libraryId: c.libraryId,
+    media:
+      getSettings().plex.libraries?.find((l) => l.key === String(c.libraryId))
+        ?.type === 'show'
+        ? 'tv'
+        : 'movie',
     weekdays: activeWeekdays(c),
     hours: activeHours(c),
     current: c.lastRandomUrl
@@ -817,6 +824,52 @@ programRoutes.get('/:id/search', async (req, res) => {
   } catch (error) {
     return res.status(502).json({
       message: error instanceof Error ? error.message : 'Search failed',
+    });
+  }
+});
+
+/** Titles of the row's list (or ?url=) that are not in the library */
+programRoutes.get('/:id/missing', async (req, res) => {
+  const row = await rowContext(req.params.id);
+  if (!row) return res.status(404).json({ message: 'Collection not found' });
+  const { getMissingForRow } = await import(
+    '@server/lib/collections/program/missingItems'
+  );
+  try {
+    return res.json(
+      await getMissingForRow(
+        req.params.id,
+        typeof req.query.url === 'string' ? req.query.url : undefined,
+        req.query.fresh === '1'
+      )
+    );
+  } catch (error) {
+    return res.status(502).json({
+      message:
+        error instanceof Error ? error.message : 'Could not read the list',
+    });
+  }
+});
+
+/** Add picked titles of the row's list to Radarr/Sonarr: { url, tmdbIds } */
+programRoutes.post('/:id/missing', async (req, res) => {
+  const row = await rowContext(req.params.id);
+  if (!row) return res.status(404).json({ message: 'Collection not found' });
+  const body = (req.body ?? {}) as { url?: unknown; tmdbIds?: unknown };
+  const tmdbIds = Array.isArray(body.tmdbIds)
+    ? body.tmdbIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : [];
+  if (typeof body.url !== 'string' || !body.url || tmdbIds.length === 0) {
+    return res.status(400).json({ message: 'url and tmdbIds are required' });
+  }
+  const { addMissingForRow } = await import(
+    '@server/lib/collections/program/missingItems'
+  );
+  try {
+    return res.json(await addMissingForRow(req.params.id, body.url, tmdbIds));
+  } catch (error) {
+    return res.status(502).json({
+      message: error instanceof Error ? error.message : 'Could not add titles',
     });
   }
 });

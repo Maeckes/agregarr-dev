@@ -1,7 +1,9 @@
+import ArrPickerModal from '@app/components/Program/ArrPickerModal';
 import { errorText, ListLink } from '@app/components/Program/ListsPanel';
 import type { HistoryEntry, OwnList } from '@app/components/Program/types';
 import { listNameFromUrl } from '@app/components/Program/types';
 import {
+  ArrowDownTrayIcon,
   HandThumbUpIcon,
   StarIcon,
   XMarkIcon,
@@ -40,6 +42,9 @@ const HistoryPanel = ({
   const { addToast } = useToasts();
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
+  const [picker, setPicker] = useState<{ url: string; title: string } | null>(
+    null
+  );
   const [likes, setLikes] = useState<Set<string>>(
     () => new Set(liked.map((l) => norm(l.url)))
   );
@@ -79,6 +84,13 @@ const HistoryPanel = ({
 
   return (
     <div className="space-y-1">
+      {picker && (
+        <ArrPickerModal
+          rowId={rowId}
+          list={picker}
+          onClose={() => setPicker(null)}
+        />
+      )}
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -144,6 +156,15 @@ const HistoryPanel = ({
                 ) : (
                   <StarIcon className="h-4 w-4" />
                 )}
+              </button>
+              <button
+                type="button"
+                aria-label="Add missing titles"
+                title="Add missing titles to Radarr/Sonarr"
+                onClick={() => setPicker({ url: h.url, title })}
+                className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-stone-600 hover:text-white"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
               </button>
               <button
                 type="button"
