@@ -1,3 +1,4 @@
+import type { CollectionConfig } from '@server/lib/settings';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -68,7 +69,12 @@ vi.mock('@server/api/themoviedb', () => ({
 }));
 
 import { prefetchAllLibraryItems } from '@server/lib/collections/core/CollectionUtilities';
-import { normalizeListUrl, RandomListManager } from './RandomListManager';
+import {
+  normalizeListUrl,
+  otherThemes,
+  RandomListManager,
+  takenRowNames,
+} from './RandomListManager';
 
 const manager = RandomListManager as unknown as {
   discoverLetterboxdLists(): Promise<string[]>;
@@ -901,5 +907,43 @@ describe('unreachable source', () => {
         new Error('[MDBList] HTTP 404 Not Found - List not found.')
       )
     ).toBe(false);
+  });
+});
+
+describe('list names another row already has', () => {
+  const row = (id: string, name: string, libraryId: string) =>
+    ({ id, name, libraryId } as CollectionConfig);
+
+  it('collects the names of the other rows in the same library', () => {
+    const me = row('1', 'Sitcoms', '4');
+    const taken = takenRowNames(
+      [
+        me,
+        row('2', 'Miniseries', '4'),
+        row('3', 'Comedy', '1'),
+        row('4', 'DYNAMIC_RANDOM_TITLE', '4'),
+      ],
+      me
+    );
+    expect([...taken]).toEqual(['miniseries']);
+  });
+
+  it('offers the rotation without the current theme', () => {
+    expect(
+      otherThemes(['miniseries', 'sitcom', 'comfort'], 'Miniseries').sort()
+    ).toEqual(['comfort', 'sitcom']);
+  });
+
+  it('recognises a drawn list named like another row', () => {
+    const rm = RandomListManager as unknown as {
+      drawTakenNames: Set<string> | null;
+      drawTitlePrefix: string;
+      titleTaken: (t: string) => boolean;
+    };
+    rm.drawTakenNames = new Set(['miniseries']);
+    rm.drawTitlePrefix = '';
+    expect(rm.titleTaken(' Miniseries')).toBe(true);
+    expect(rm.titleTaken('Best Miniseries')).toBe(false);
+    rm.drawTakenNames = null;
   });
 });

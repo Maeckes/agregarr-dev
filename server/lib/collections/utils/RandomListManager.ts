@@ -10,6 +10,7 @@ import {
   themeAllowsCountry,
   themeAllowsRanking,
 } from '@server/lib/collections/utils/listLanguage';
+import type { CollectionConfig } from '@server/lib/settings';
 import logger from '@server/logger';
 import {
   buildTraktRedirectUri,
@@ -17,6 +18,37 @@ import {
 } from '@server/utils/traktAuth';
 import fs from 'fs';
 import path from 'path';
+
+/** Lower-case names of the other rows in the same library as `me` */
+export function takenRowNames(
+  configs: readonly CollectionConfig[],
+  me: CollectionConfig
+): Set<string> {
+  const libs = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
+  const mine = new Set(libs(me.libraryId));
+  return new Set(
+    configs
+      .filter(
+        (c) =>
+          c.id !== me.id &&
+          c.name &&
+          c.name !== 'DYNAMIC_RANDOM_TITLE' &&
+          libs(c.libraryId).some((l) => mine.has(l))
+      )
+      .map((c) => c.name.trim().toLowerCase())
+  );
+}
+
+/** The rotation's other themes, in random order */
+export function otherThemes(themes: readonly string[], current?: string) {
+  const cur = current?.trim().toLowerCase();
+  const rest = themes.filter((t) => t.trim().toLowerCase() !== cur);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return rest;
+}
 
 export function normalizeListUrl(url: string): string {
   const bare = url
@@ -837,8 +869,12 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
     this.drawAllowsCountry = themeAllowsCountry(theme);
     this.drawAllowsRanking = themeAllowsRanking(theme);
     this.drawMinMatches = await this.rowMinMatches(configId);
+    const row = await this.rowNames(configId);
+    this.drawTakenNames = row?.taken ?? null;
+    this.drawTitlePrefix = row?.prefix ?? '';
+    this.drawNameSkips = 0;
     try {
-      return await this.drawUrlWithTitle(
+      const result = await this.drawUrlWithTitle(
         sourceType,
         maxItems,
         targetMediaType,
@@ -846,11 +882,75 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         configId,
         theme
       );
+      if (result || !this.drawNameSkips || !row) return result;
+      // Every list of this theme is named like another row of the library,
+      // which Plex refuses as title: play another theme of the rotation
+      for (const other of otherThemes(row.themes, theme)) {
+        logger.info(
+          `Theme "${theme}" only had lists named like another row, drawing "${other}" instead`,
+          { label: 'RandomListManager', configId }
+        );
+        this.drawAllowsCountry = themeAllowsCountry(other);
+        this.drawAllowsRanking = themeAllowsRanking(other);
+        this.drawNameSkips = 0;
+        const alt = await this.drawUrlWithTitle(
+          sourceType,
+          maxItems,
+          targetMediaType,
+          libraryCache,
+          configId,
+          other
+        );
+        if (alt) return alt;
+      }
+      return null;
     } finally {
       this.drawAllowsCountry = false;
       this.drawAllowsRanking = false;
       this.drawMinMatches = 4;
+      this.drawTakenNames = null;
+      this.drawTitlePrefix = '';
+      this.drawNameSkips = 0;
     }
+  }
+
+  // Names of the library's other rows (lower case), while a row draws whose
+  // Plex title is the list's name. Plex refuses a title that another
+  // collection of the library has (409), after the items were swapped.
+  private static drawTakenNames: Set<string> | null = null;
+  private static drawTitlePrefix = '';
+  private static drawNameSkips = 0;
+  private static readonly MAX_NAME_SKIPS = 10;
+
+  /** A drawn list whose title another row of the library already has */
+  private static titleTaken(title: string): boolean {
+    if (!this.drawTakenNames) return false;
+    const name = (
+      this.drawTitlePrefix ? `${this.drawTitlePrefix} ${title}` : title
+    )
+      .trim()
+      .toLowerCase();
+    return this.drawTakenNames.has(name);
+  }
+
+  private static async rowNames(configId?: string): Promise<{
+    taken: Set<string>;
+    prefix: string;
+    themes: string[];
+  } | null> {
+    if (!configId) return null;
+    const { getSettings } = await import('@server/lib/settings');
+    const configs = getSettings().plex.collectionConfigs ?? [];
+    const entry = this.resolveConfigEntry(configs, configId);
+    if (!entry || entry.config.template !== 'DYNAMIC_RANDOM_TITLE') {
+      return null;
+    }
+    const me = entry.config as unknown as CollectionConfig;
+    return {
+      taken: takenRowNames(configs, me),
+      prefix: me.dynamicTitlePrefix ?? '',
+      themes: me.program?.rotation?.themes ?? [],
+    };
   }
 
   private static async drawUrlWithTitle(
@@ -912,6 +1012,29 @@ https://mdblist.com/lists/garycrawfordgc/latest-tv-shows
         );
         if (configId) await this.forgetDraw(configId, result);
         if (seasonSkips++ < this.MAX_SEASON_SKIPS) draw--;
+        continue;
+      }
+      // The site didn't answer: the title is only a stand-in, and Plex would
+      // show "Letterboxd List". Take the draw back and try another list.
+      if (
+        /^(Letterboxd|Mdblist|Trakt|Trakt Official|TMDB|IMDb|Random) List$/i.test(
+          title.trim()
+        )
+      ) {
+        logger.info(
+          `Skipping random ${sourceType} list without a readable title`,
+          { label: 'RandomListManager', url: result }
+        );
+        if (configId) await this.forgetDraw(configId, result);
+        continue;
+      }
+      if (this.titleTaken(title)) {
+        logger.info(
+          `Skipping random ${sourceType} list, another row is called "${title}"`,
+          { label: 'RandomListManager', url: result }
+        );
+        if (configId) await this.forgetDraw(configId, result);
+        if (this.drawNameSkips++ < this.MAX_NAME_SKIPS) draw--;
         continue;
       }
       // The user's own and re-tagged lists skip the title filters
